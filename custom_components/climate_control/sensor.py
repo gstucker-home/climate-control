@@ -83,4 +83,4 @@ class HeatingMethod(CCEntity, SensorEntity):
 
     @property
     def native_value(self):
-        return {"ac": "Air conditioner", "cool": "Cooling", "gas": "Gas", "idle": "Not controlled"}.get(self.manager.room_method(self.key), "Gas")
+        return {"ac": "Air conditioner", "cool": "Cooling", "standby": "Cooling mode (waiting)", "gas": "Gas", "idle": "Not controlled"}.get(self.manager.room_method(self.key), "Gas")

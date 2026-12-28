@@ -62,6 +62,23 @@ class Manager:
     def ac_mode(self) -> bool:
         return self.opts.get(CONF_MODE) == MODE_COMBI_AC
 
+    @property
+    def cooling_mode(self) -> bool:
+        """House-wide: when on, nothing is heated and the air conditioners cool (cold air travels between rooms)."""
+        return self.ac_mode and bool(self.data.get("cool_mode"))
+
+    async def set_cooling_mode(self, on: bool) -> None:
+        if on == bool(self.data.get("cool_mode")):
+            return
+        self.data["cool_mode"] = on
+        self.data.setdefault("cooling", {}).clear()
+        self._save()
+        for key in self.rooms:
+            if self.room_state(key)["ha"]:
+                await self.apply_room(key, force=True)
+        async_dispatcher_send(self.hass, SIGNAL_UPDATE)
+        self.evaluate_boiler()
+
     def _number(self, entity_id):
         st = self.hass.states.get(entity_id) if entity_id else None
         if st is None or st.state in BAD:
@@ -92,10 +109,10 @@ class Manager:
         if self.data["away"] or not rs["enabled"] or not rs["ha"]:
             return "idle"
         st = self._usable(ac)
+        if self.cooling_mode:
+            return "cool" if st is not None and self._cooling(key, st) else "standby"
         if st is None:
             return "gas"
-        if self._cooling(key, st):
-            return "cool"
         wanted, lowest = self.scheduled_temp(key), st.attributes.get("min_temp")
         if wanted is not None and lowest is not None and wanted < float(lowest):
             return "gas"  # the unit cannot heat to a setpoint this low (for example a 10 degree setback)
@@ -105,7 +122,7 @@ class Manager:
         """Cooling with hysteresis: starts COOL_START degrees above the room's limit, stops when back at it."""
         state = self.data.setdefault("cooling", {})
         limit = self.rooms[key]["cool"]
-        if limit is None or "cool" not in st.attributes.get("hvac_modes", []):
+        if not self.cooling_mode or limit is None or "cool" not in st.attributes.get("hvac_modes", []):
             state[key] = False
             return False
         sensor = self.rooms[key]["sensor"]
@@ -115,9 +132,7 @@ class Manager:
                 temp = float(st.attributes.get("current_temperature"))
             except (TypeError, ValueError):
                 return bool(state.get(key))
-        wanted = self.scheduled_temp(key)
-        if wanted is not None:
-            limit = max(float(limit), wanted + COOL_START)  # never cool against the room's own heating schedule
+        limit = float(limit)
         on = bool(state.get(key))
         if on and temp <= float(limit):
             on = False
@@ -182,8 +197,9 @@ class Manager:
             return
         rs = self.room_state(key)
         method = self.room_method(key)
+        shut = self.cooling_mode and self.room_state(key)["enabled"] and self.room_state(key)["ha"]
         for ent in self.rooms[key]["climates"]:
-            if method in ("ac", "cool"):
+            if method in ("ac", "cool") or shut:
                 await self._hold_frost(ent)  # the air conditioner heats this room, so the valves stay shut
             else:
                 await self._apply_one(key, ent, rs, force)
@@ -205,11 +221,12 @@ class Manager:
         if method == "cool":
             if st.state != "cool":
                 await self._climate("set_hvac_mode", ac, hvac_mode="cool")
-            wanted = self.scheduled_temp(key)
-            limit = float(self.rooms[key]["cool"])
-            target = max(float(st.attributes.get("min_temp", 0) or 0), limit if wanted is None else max(limit, wanted + COOL_START))
+            target = max(float(st.attributes.get("min_temp", 0) or 0), float(self.rooms[key]["cool"]))
             if st.attributes.get("temperature") != target:
                 await self._climate("set_temperature", ac, temperature=target)
+        elif method == "standby":
+            if st.state != "off" and "off" in modes:
+                await self._climate("set_hvac_mode", ac, hvac_mode="off")
         elif method == "ac":
             if "heat" in modes and st.state != "heat":
                 await self._climate("set_hvac_mode", ac, hvac_mode="heat")
@@ -227,7 +244,7 @@ class Manager:
 
     async def _reapply_ac(self) -> None:
         for key, r in self.rooms.items():
-            if r["ac"] and self.room_state(key)["ha"]:
+            if (r["ac"] or self.cooling_mode) and self.room_state(key)["ha"]:
                 await self.apply_room(key)
         async_dispatcher_send(self.hass, SIGNAL_UPDATE)
         self.evaluate_boiler()

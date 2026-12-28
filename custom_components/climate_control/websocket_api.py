@@ -51,6 +51,7 @@ def ws_get(hass, connection, msg):
         "off_delay": m.opts.get("off_delay_minutes"),
         "entry_id": eid,
         "ac_mode": m.ac_mode,
+        "cooling_entity": ent("switch", "cooling_mode") if m.ac_mode else None,
         "energy": m.energy() if m.ac_mode else None,
         "energy_cfg": {k: {**DEFAULTS, **m.opts}.get(k) for k in ENERGY_KEYS} if m.ac_mode else None,
         "days": DAYS,
