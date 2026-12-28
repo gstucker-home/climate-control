@@ -47,6 +47,8 @@ def ws_get(hass, connection, msg):
         "min_off": m.opts.get("min_off_minutes"),
         "off_delay": m.opts.get("off_delay_minutes"),
         "entry_id": eid,
+        "ac_mode": m.ac_mode,
+        "energy": m.energy() if m.ac_mode else None,
         "days": DAYS,
         "rooms": [{
             "key": k, "name": r["name"], "climate": r["climate"], "climates": r["climates"], "sensor": r["sensor"], "steps": m.room_state(k)["steps"],

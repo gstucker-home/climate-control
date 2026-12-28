@@ -7,6 +7,7 @@ from homeassistant.helpers import selector as sel
 from homeassistant.util import slugify
 
 from .const import *
+from .cost import parse_cop_table
 from .helpers import default_name as _default_name, pending_rooms, room_climates as _climates, unique_name as _unique_name, used_climates
 
 
@@ -17,8 +18,19 @@ class ClimateControlFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if self._async_current_entries():
             return self.async_abort(reason="single_instance_allowed")
         if user_input is not None:
-            return self.async_create_entry(title="Climate Control", data={}, options={**DEFAULTS, **user_input, CONF_ROOMS: []})
+            self._opts = {**DEFAULTS, **user_input, CONF_ROOMS: []}
+            if user_input[CONF_MODE] == MODE_COMBI_AC:
+                return await self.async_step_energy()
+            return self.async_create_entry(title="Climate Control", data={}, options=self._opts)
         return self.async_show_form(step_id="user", data_schema=_settings_schema({}))
+
+    async def async_step_energy(self, user_input=None):
+        errors = {}
+        if user_input is not None:
+            errors = _energy_errors(user_input)
+            if not errors:
+                return self.async_create_entry(title="Climate Control", data={}, options={**self._opts, **_clean(user_input)})
+        return self.async_show_form(step_id="energy", data_schema=_energy_schema({**DEFAULTS, **(user_input or {})}), errors=errors)
 
     @staticmethod
     def async_get_options_flow(entry):
@@ -27,6 +39,8 @@ class ClimateControlFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 def _settings_schema(o):
     return vol.Schema({
+        vol.Required(CONF_MODE, default=o.get(CONF_MODE, MODE_COMBI)): sel.SelectSelector(sel.SelectSelectorConfig(
+            options=[MODE_COMBI, MODE_COMBI_AC], translation_key="heating_mode", mode=sel.SelectSelectorMode.LIST)),
         vol.Required(CONF_BOILER, default=o.get(CONF_BOILER, vol.UNDEFINED)): sel.EntitySelector(sel.EntitySelectorConfig(domain="switch")),
         vol.Required(CONF_FROST, default=o.get(CONF_FROST, 7.0)): sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=15, step=0.5, unit_of_measurement="°C")),
         vol.Required(CONF_MIN_ON, default=o.get(CONF_MIN_ON, 3)): sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=30, step=1, unit_of_measurement="min")),
@@ -35,18 +49,67 @@ def _settings_schema(o):
     })
 
 
+def _clean(user_input):
+    """Drop empty optional entity fields so they are really unset."""
+    return {k: v for k, v in user_input.items() if v not in (None, "")}
+
+
+def _energy_errors(user_input):
+    try:
+        parse_cop_table(user_input[CONF_COP_TABLE])
+    except (ValueError, KeyError):
+        return {CONF_COP_TABLE: "bad_cop_table"}
+    return {}
+
+
+def _energy_schema(o):
+    def opt(key, selector):
+        return vol.Optional(key, description={"suggested_value": o.get(key)}) if o.get(key) else vol.Optional(key)
+    num = lambda lo, hi, step, unit: sel.NumberSelector(sel.NumberSelectorConfig(min=lo, max=hi, step=step, unit_of_measurement=unit, mode=sel.NumberSelectorMode.BOX))
+    return vol.Schema({
+        vol.Required(CONF_GAS_PRICE, default=o[CONF_GAS_PRICE]): num(0, 100, 0.01, "p/kWh"),
+        vol.Required(CONF_BOILER_EFF, default=o[CONF_BOILER_EFF]): num(30, 100, 1, "%"),
+        vol.Required(CONF_RATE_DAY, default=o[CONF_RATE_DAY]): num(0, 200, 0.01, "p/kWh"),
+        vol.Required(CONF_RATE_NIGHT, default=o[CONF_RATE_NIGHT]): num(0, 200, 0.01, "p/kWh"),
+        vol.Required(CONF_NIGHT_START, default=o[CONF_NIGHT_START]): sel.TimeSelector(),
+        vol.Required(CONF_NIGHT_END, default=o[CONF_NIGHT_END]): sel.TimeSelector(),
+        opt(CONF_OUTSIDE, None): sel.EntitySelector(sel.EntitySelectorConfig(domain=["sensor", "weather"])),
+        vol.Required(CONF_COP_TABLE, default=o[CONF_COP_TABLE]): sel.TextSelector(sel.TextSelectorConfig(multiline=True)),
+        vol.Required(CONF_BATTERY, default=o.get(CONF_BATTERY, False)): sel.BooleanSelector(),
+        opt(CONF_BATTERY_SOC, None): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="battery")),
+        vol.Required(CONF_BATTERY_RT, default=o[CONF_BATTERY_RT]): num(50, 100, 1, "%"),
+        vol.Required(CONF_BATTERY_RESERVE, default=o[CONF_BATTERY_RESERVE]): num(0, 100, 1, "%"),
+    })
+
+
 class OptionsFlow(config_entries.OptionsFlow):
     def _used(self, skip: str | None = None) -> list[str]:
         return used_climates(self.config_entry.options, skip)
 
     async def async_step_init(self, user_input=None):
-        return self.async_show_menu(step_id="init", menu_options=["add_all", "add_room", "edit_room", "remove_room", "settings"])
+        menu = ["add_all", "add_room", "edit_room", "remove_room", "settings"]
+        if self.config_entry.options.get(CONF_MODE) == MODE_COMBI_AC:
+            menu.append("energy")
+        return self.async_show_menu(step_id="init", menu_options=menu)
 
     async def async_step_settings(self, user_input=None):
         o = dict(self.config_entry.options)
         if user_input is not None:
-            return self.async_create_entry(data={**o, **user_input})
+            self._pending = {**o, **user_input}
+            if user_input[CONF_MODE] == MODE_COMBI_AC and CONF_GAS_PRICE not in o:
+                return await self.async_step_energy()
+            return self.async_create_entry(data=self._pending)
         return self.async_show_form(step_id="settings", data_schema=_settings_schema(o))
+
+    async def async_step_energy(self, user_input=None):
+        base = getattr(self, "_pending", None) or dict(self.config_entry.options)
+        errors = {}
+        if user_input is not None:
+            errors = _energy_errors(user_input)
+            if not errors:
+                merged = {k: v for k, v in base.items() if k not in (CONF_OUTSIDE, CONF_BATTERY_SOC)}
+                return self.async_create_entry(data={**merged, **_clean(user_input)})
+        return self.async_show_form(step_id="energy", data_schema=_energy_schema({**DEFAULTS, **base, **(user_input or {})}), errors=errors)
 
     # ---- add rooms ----------------------------------------------------
     async def async_step_add_room(self, user_input=None):

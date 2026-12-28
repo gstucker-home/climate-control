@@ -14,6 +14,7 @@ from homeassistant.helpers.event import async_call_later, async_track_state_chan
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util, slugify
 
+from . import cost
 from .const import *
 from .schedule import DAYS, active_temp, clean_steps
 
@@ -29,6 +30,7 @@ class Manager:
         self._boiler_task: asyncio.Task | None = None
         self._guards: dict[str, callable] = {}
         self._unsubs: list = []
+        self._choice: str | None = None
 
     # ---- configuration -------------------------------------------------
     @property
@@ -54,6 +56,28 @@ class Manager:
     @property
     def boiler(self) -> str:
         return self.opts[CONF_BOILER]
+
+    @property
+    def ac_mode(self) -> bool:
+        return self.opts.get(CONF_MODE) == MODE_COMBI_AC
+
+    def _number(self, entity_id):
+        st = self.hass.states.get(entity_id) if entity_id else None
+        if st is None or st.state in BAD:
+            return None
+        try:  # a weather entity keeps its temperature in an attribute
+            return float(st.attributes.get("temperature")) if entity_id.startswith("weather.") else float(st.state)
+        except (ValueError, TypeError):
+            return None
+
+    def energy(self) -> dict:
+        """Current gas versus air conditioning costs (pence per kWh of heat)."""
+        snap = cost.snapshot(self.opts, dt_util.now(), self._number(self.opts.get(CONF_OUTSIDE)), self._number(self.opts.get(CONF_BATTERY_SOC)), self._choice)
+        self._choice = snap["cheapest"]
+        return snap
+
+    def energy_sources(self) -> list[str]:
+        return [e for e in (self.opts.get(CONF_OUTSIDE), self.opts.get(CONF_BATTERY_SOC)) if e]
 
     def room_state(self, key: str) -> dict:
         return self.data["rooms"].setdefault(key, {"enabled": True, "ha": False, "steps": clean_steps({})})

@@ -184,7 +184,8 @@ class ClimateControlPanel extends HTMLElement {
         top.innerHTML = (np ? `<div class="card" style="border-color:var(--primary-color)"><div class="row"><span>${np} new thermostat room${np > 1 ? "s" : ""} found</span><button class="bt on" data-act="tab" data-t="settings">Review</button></div></div>` : "") + (away ? `<div class="banner">✈ <b>Away mode is on.</b> Thermostats are held at the frost temperature (${d.frost} °C) and the boiler only runs for frost protection. Controls are locked until Away mode is switched off.</div>` : "") +
           `<div class="card"><h2>Boiler</h2><div class="row"><span>Away mode (frost protection only)</span><button class="sw ${away ? "on" : ""}" data-act="flag" data-e="${d.away_entity}"></button></div>` +
           `<div class="row"><span>Boiler heating call</span><span>${boiler === "on" ? DOT.o + " On" : DOT.w + " Off"}</span></div>` +
-          `<div class="row"><span>Heat demand</span><span>${dem ? DOT.o + " Yes" : DOT.w + " No"}</span></div></div>`;
+          `<div class="row"><span>Heat demand</span><span>${dem ? DOT.o + " Yes" : DOT.w + " No"}</span></div>` +
+          (d.energy ? `<div class="row"><span>Cheapest heat right now</span><span>${d.energy.cheapest === "ac" ? "Air conditioner" : "Gas"}</span></div>` : "") + `</div>`;
         rooms.forEach((x) => {
           x.el.classList.toggle("locked", away);
           const en = (this._st(x.r.enabled_entity) || {}).state === "on";
@@ -337,9 +338,25 @@ class ClimateControlPanel extends HTMLElement {
       <div class="row"><span>Minimum off-time<div class="sub">After switching off it will not restart until this long has passed.</div></span><span>${d.min_off} min</span></div>
       <div class="row"><span>Off delay<div class="sub">How long demand must be absent before the boiler starts to switch off.</div></span><span>${d.off_delay} min</span></div>
       <div style="margin-top:12px"><button class="bt on" data-act="nav" data-p="/config/integrations/integration/climate_control">Change settings, add or remove rooms</button></div></div>
+      ${this._energyHtml()}
       <div class="card"><div class="hdr"><h2>New thermostats</h2><button class="bt" data-act="rescan">Rescan</button></div>${this._pendingHtml()}</div>
       ${this._orphanHtml()}
       <div class="card"><h2>Rooms</h2>${d.rooms.map((r) => `<div class="row"><span>${esc(r.name)}</span><span class="sub">${esc(r.climate)}</span></div>`).join("") || '<div class="sub">No rooms yet.</div>'}</div>`;
+  }
+
+  _energyHtml() {
+    const e = this._data.energy;
+    if (!e) return "";
+    const p = (x) => (x === null || x === undefined ? "N/A" : x.toFixed(2) + " p/kWh");
+    const band = { day: "day rate", night: "night rate", battery: "from the battery" }[e.band] || e.band;
+    return `<div class="card"><h2>Heating costs right now</h2>
+      <div class="sub" style="margin-bottom:6px">Cost of each kWh of heat in the room. Gas is the gas price divided by the boiler efficiency. The air conditioner is the electricity price divided by its efficiency at the current outside temperature.</div>
+      <div class="row"><span>Electricity price<div class="sub">${esc(band)}</div></span><span>${p(e.electric_price)}</span></div>
+      <div class="row"><span>Gas heat</span><span>${p(e.gas_cost)}</span></div>
+      <div class="row"><span>Air conditioner heat<div class="sub">${e.outside === null ? "no outside temperature" : "outside " + e.outside + " °C" + (e.cop ? ", efficiency " + e.cop : "")}</div></span><span>${p(e.ac_cost)}</span></div>
+      <div class="row"><span><b>Cheapest</b></span><span><b>${e.cheapest === "ac" ? "Air conditioner" : "Gas"}</b></span></div>
+      ${e.reason ? `<div class="sub" style="margin-top:8px">${esc(e.reason)} Gas is used until this is fixed.</div>` : ""}
+      <div class="sub" style="margin-top:8px">This only shows the cheaper option. Nothing is switched yet.</div></div>`;
   }
 
   _pendingHtml() {

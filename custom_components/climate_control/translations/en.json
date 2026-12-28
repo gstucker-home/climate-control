@@ -3,18 +3,40 @@
     "step": {
       "user": {
         "title": "Climate Control",
-        "description": "Choose the switch that calls your boiler. Rooms are added afterwards from the integration's Configure button.",
+        "description": "Choose the switch that calls your boiler, and whether you heat with the boiler only or also with air conditioning units. Rooms are added afterwards from the integration's gear icon.",
         "data": {
           "boiler_switch": "Boiler switch",
           "frost_temp": "Frost protection temperature",
           "min_on_minutes": "Minimum boiler on time",
           "min_off_minutes": "Minimum boiler off time",
-          "off_delay_minutes": "Delay before switching off"
+          "off_delay_minutes": "Delay before switching off",
+          "heating_mode": "Heating type"
+        }
+      },
+      "energy": {
+        "title": "Energy prices",
+        "description": "Used to work out whether gas or the air conditioner is cheaper for heating right now. Prices are pence per kWh. The efficiency table is 'outside °C: efficiency' pairs, for example 7: 4.5, 2: 3.8, -7: 2.8. The figures here are examples: replace them with the heating figures from your air conditioner's datasheet. Below the coldest temperature you list, the air conditioner is not used.",
+        "data": {
+          "gas_price": "Gas price",
+          "boiler_efficiency": "Boiler efficiency (how much of the gas becomes heat)",
+          "rate_day": "Electricity day rate",
+          "rate_night": "Electricity night rate",
+          "night_start": "Night rate starts",
+          "night_end": "Night rate ends",
+          "outside_sensor": "Outside temperature (a temperature sensor or a weather entity)",
+          "cop_table": "Air conditioner efficiency by outside temperature",
+          "battery_enabled": "I have a home battery",
+          "battery_soc": "Battery charge sensor (optional)",
+          "battery_roundtrip": "Battery round-trip efficiency",
+          "battery_reserve": "Battery reserve (do not count it below this charge)"
         }
       }
     },
     "abort": {
       "single_instance_allowed": "Climate Control is already set up."
+    },
+    "error": {
+      "bad_cop_table": "Enter at least two pairs like '7: 4.5, -7: 2.8'. Efficiency must be above zero."
     }
   },
   "options": {
@@ -26,7 +48,8 @@
           "add_room": "Add a room",
           "edit_room": "Edit a room",
           "remove_room": "Remove a room",
-          "settings": "Boiler settings"
+          "settings": "Boiler settings",
+          "energy": "Energy prices and air conditioning"
         }
       },
       "settings": {
@@ -36,7 +59,8 @@
           "frost_temp": "Frost protection temperature",
           "min_on_minutes": "Minimum boiler on time",
           "min_off_minutes": "Minimum boiler off time",
-          "off_delay_minutes": "Delay before switching off"
+          "off_delay_minutes": "Delay before switching off",
+          "heating_mode": "Heating type"
         }
       },
       "add_room": {
@@ -80,14 +104,41 @@
           "climates": "Thermostats",
           "temp_sensor": "Room temperature sensor (optional)"
         }
+      },
+      "energy": {
+        "title": "Energy prices",
+        "description": "Used to work out whether gas or the air conditioner is cheaper for heating right now. Prices are pence per kWh. The efficiency table is 'outside °C: efficiency' pairs, for example 7: 4.5, 2: 3.8, -7: 2.8. The figures here are examples: replace them with the heating figures from your air conditioner's datasheet. Below the coldest temperature you list, the air conditioner is not used.",
+        "data": {
+          "gas_price": "Gas price",
+          "boiler_efficiency": "Boiler efficiency (how much of the gas becomes heat)",
+          "rate_day": "Electricity day rate",
+          "rate_night": "Electricity night rate",
+          "night_start": "Night rate starts",
+          "night_end": "Night rate ends",
+          "outside_sensor": "Outside temperature (a temperature sensor or a weather entity)",
+          "cop_table": "Air conditioner efficiency by outside temperature",
+          "battery_enabled": "I have a home battery",
+          "battery_soc": "Battery charge sensor (optional)",
+          "battery_roundtrip": "Battery round-trip efficiency",
+          "battery_reserve": "Battery reserve (do not count it below this charge)"
+        }
       }
     },
     "error": {
-      "name_exists": "A room with that name already exists."
+      "name_exists": "A room with that name already exists.",
+      "bad_cop_table": "Enter at least two pairs like '7: 4.5, -7: 2.8'. Efficiency must be above zero."
     },
     "abort": {
       "no_new_thermostats": "Every thermostat is already in a room.",
       "no_rooms": "There are no rooms to edit yet."
+    }
+  },
+  "selector": {
+    "heating_mode": {
+      "options": {
+        "combi": "Boiler only",
+        "combi_ac": "Boiler and air conditioning"
+      }
     }
   }
 }
