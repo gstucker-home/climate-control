@@ -1,0 +1,114 @@
+# Installing Climate Control: step by step
+
+Climate Control gives you a dial, a weekly schedule and a status table for every room, and it switches your boiler when any room needs heat.
+
+You need: Home Assistant running, your radiator valves or thermostats already added to it, and a free GitHub account.
+
+---
+
+## Part 1: Get your devices and rooms ready in Home Assistant
+
+Climate Control uses what Home Assistant already knows. Set this up first.
+
+### 1. Add your thermostats or radiator valves
+
+Add them the normal way for their brand (Zigbee, Wiser, Tado, Sonoff and so on). Each one must show up in Home Assistant as a **thermostat** (a "climate" entity, with a target temperature). Check in **Settings, Devices & services, Entities**: search for `climate.`
+
+### 2. Make your rooms (areas)
+
+1. Go to **Settings, Areas, labels & zones**.
+2. Click **Create area**, and add one for each room (Living Room, Bedroom and so on).
+
+### 3. Put each thermostat in its room
+
+1. Go to **Settings, Devices & services, Devices**.
+2. Click a thermostat or valve.
+3. Click the **pencil icon** at the top right.
+4. Set **Area** to its room, then click **Update**.
+
+Do this for every thermostat and valve. If a room has a wall thermostat and a separate radiator valve, give both the same area. They will share one room in Climate Control.
+
+### 4. Floors (optional)
+
+If you have more than one level, add floors. Without floors the rooms still work, they are just not grouped.
+
+1. In **Settings, Areas, labels & zones**, click **Create floor**.
+2. Name it (Ground Floor, First Floor and so on) and set its level.
+3. Open each room, click the pencil, and choose its **Floor**.
+
+---
+
+## Part 2: Install Climate Control from GitHub
+
+Home Assistant has an app store called the **Marketplace** (also known as HACS). You add this project to it once.
+
+1. In the sidebar, click **Marketplace**. (On older Home Assistant versions with no Marketplace, install HACS first from https://hacs.xyz and sign in with GitHub.)
+2. Read the warning, tick **I understand the risks and agree**, then click **Continue**.
+3. Near the search box at the top is a small link icon. Click it. If you cannot see it, click the three dots and look for **Custom repositories**.
+4. Paste this address:
+
+   `https://github.com/gstucker-home/HomeAssistant`
+
+5. Set the type to **Integration**, then click **Add**.
+6. In the Marketplace search box, type `gstucker`. (Searching for "Climate Control" will not find it.)
+7. Click **Climate Control**, then **Download**. Pick the latest version if it asks.
+8. Restart Home Assistant when it asks. You can also do it from **Settings, System**, then the power icon at the top right.
+
+---
+
+## Part 3: Set up Climate Control
+
+1. Go to **Settings, Devices & services**, click **Add integration**, search for **Climate Control** and pick it.
+2. A form asks for the following:
+   - **Boiler switch**: this is the switch that turns your boiler on and off, such as a Shelly relay wired to the boiler's heating-call input. **This is your boiler controller.** Climate Control will switch it on when any room needs heat, and off when none do.
+   - **Frost protection temperature**: the temperature rooms are held at when you use Away mode.
+   - **Minimum on time, minimum off time, off delay**: leave the defaults unless you know you need to change them. They stop the boiler switching on and off too often.
+3. Click **Submit**.
+4. A box may ask you to **name and assign** the "Climate Control" device. This is only Climate Control's own entry in Home Assistant, so click **Skip and finish**.
+
+### No boiler switch yet? Use a simulated one
+
+If you have not wired in a real boiler relay, or you want to try the system first, make a pretend switch. It does nothing physical.
+
+1. Go to **Settings, Devices & services, Helpers**.
+2. Click **Create helper**, then **Template**, then **Switch**.
+3. Name it `Boiler (simulated)` and click **Submit**.
+
+You can now choose `Boiler (simulated)` as the boiler switch. To change it to a real switch later, open Climate Control, click the **gear icon** and choose **Boiler settings**.
+
+---
+
+## Part 4: Add your rooms
+
+1. Go to **Settings, Devices & services**, then **Climate Control**.
+2. Click the **gear icon** on the Climate Control entry. (There is no button called "Configure".)
+3. Choose **Add all my thermostats**. Climate Control makes a room for each thermostat, grouped by the Home Assistant area you gave it, and uses the area name as the room name.
+4. If you would rather pick rooms yourself, choose **Add a room** instead. You then choose the thermostats and a name.
+5. Optionally, if a room has a separate room temperature sensor, choose **Edit a room** and select it. Some valves (such as the Sonoff TRVZB) can then use that reading.
+
+---
+
+## Part 5: Use it
+
+Open **Climate Control** in the sidebar. It has four tabs:
+
+- **Control**: a dial for each room, grouped by floor. The **Enabled** button turns a room on or off. The **Away mode** switch at the top holds every room at the frost temperature.
+- **Schedules**: pick a room, then add temperature steps for each day. Each step runs until the next one. You can copy a schedule to other rooms. A schedule only controls a room once its **Use HA schedule** switch is on.
+- **Status**: temperature, target, mode, battery and signal for every room. Click a room name for its settings.
+- **Settings**: the boiler settings, and a **Rescan** button.
+
+### Adding a thermostat later
+
+1. Add the new thermostat to Home Assistant and give it an area (Part 1).
+2. Open **Climate Control**, then the **Settings** tab, and click **Rescan**.
+3. The new room appears under **New thermostats**. Rename it if you like and click **Add room**.
+
+---
+
+## If something goes wrong
+
+- **Cannot find "Climate Control" in the Marketplace:** search for `gstucker`, not "Climate Control".
+- **A room is missing:** its thermostat has no area, or it is not a "climate" entity. Fix it in Part 1, then press **Rescan**.
+- **The boiler does not fire:** check the boiler switch under **Boiler settings**, and that at least one room is calling for heat (Status tab, Action row).
+
+Please report problems at https://github.com/gstucker-home/HomeAssistant/issues
