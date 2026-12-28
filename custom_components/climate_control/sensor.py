@@ -13,6 +13,7 @@ from .entity import CCEntity
 async def async_setup_entry(hass, entry, async_add_entities):
     m = hass.data[DOMAIN][entry.entry_id]
     ents = [ScheduledSetpoint(m, k) for k in m.rooms]
+    ents += [HeatingMethod(m, k) for k, r in m.rooms.items() if m.ac_mode and r["ac"]]
     if m.ac_mode:
         ents += [EnergySensor(m, *spec) for spec in EnergySensor.SPECS]
     async_add_entities(ents)
@@ -64,3 +65,17 @@ class EnergySensor(CCEntity, SensorEntity):
     def extra_state_attributes(self):
         e = self.manager.energy()
         return {"outside_temperature": e["outside"], "efficiency_now": e["cop"], "price_band": e["band"], "note": e["reason"]}
+
+
+class HeatingMethod(CCEntity, SensorEntity):
+    """Which method is heating a room with an air conditioner right now."""
+    _attr_name = "Heating method"
+    _attr_icon = "mdi:swap-horizontal"
+
+    def __init__(self, m, key):
+        super().__init__(m, key)
+        self._attr_unique_id = f"{m.entry.entry_id}_{key}_method"
+
+    @property
+    def native_value(self):
+        return {"ac": "Air conditioner", "gas": "Gas", "idle": "Not controlled"}.get(self.manager.room_method(self.key), "Gas")

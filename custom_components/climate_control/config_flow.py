@@ -77,8 +77,10 @@ def _energy_schema(o):
         vol.Required(CONF_COP_TABLE, default=o[CONF_COP_TABLE]): sel.TextSelector(sel.TextSelectorConfig(multiline=True)),
         vol.Required(CONF_BATTERY, default=o.get(CONF_BATTERY, False)): sel.BooleanSelector(),
         opt(CONF_BATTERY_SOC, None): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="battery")),
+        opt(CONF_AC_UNITS, None): sel.EntitySelector(sel.EntitySelectorConfig(domain="climate", multiple=True)),
         vol.Required(CONF_BATTERY_RT, default=o[CONF_BATTERY_RT]): num(50, 100, 1, "%"),
         vol.Required(CONF_BATTERY_RESERVE, default=o[CONF_BATTERY_RESERVE]): num(0, 100, 1, "%"),
+        vol.Required(CONF_SWAP, default=o.get(CONF_SWAP, SWAP_MINUTES)): num(0, 120, 1, "min"),
     })
 
 
@@ -107,7 +109,7 @@ class OptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             errors = _energy_errors(user_input)
             if not errors:
-                merged = {k: v for k, v in base.items() if k not in (CONF_OUTSIDE, CONF_BATTERY_SOC)}
+                merged = {k: v for k, v in base.items() if k not in (CONF_OUTSIDE, CONF_BATTERY_SOC, CONF_AC_UNITS)}
                 return self.async_create_entry(data={**merged, **_clean(user_input)})
         return self.async_show_form(step_id="energy", data_schema=_energy_schema({**DEFAULTS, **base, **(user_input or {})}), errors=errors)
 
@@ -171,12 +173,19 @@ class OptionsFlow(config_entries.OptionsFlow):
             new = {CONF_ROOM_NAME: self._editing, CONF_CLIMATES: user_input[CONF_CLIMATES]}
             if user_input.get(CONF_SENSOR):
                 new[CONF_SENSOR] = user_input[CONF_SENSOR]
+            if user_input.get(CONF_AC):
+                new[CONF_AC] = user_input[CONF_AC]
             return self.async_create_entry(data={**o, CONF_ROOMS: [new if r is cur else r for r in rooms]})
         sensor_key = vol.Optional(CONF_SENSOR, description={"suggested_value": cur.get(CONF_SENSOR)}) if cur.get(CONF_SENSOR) else vol.Optional(CONF_SENSOR)
-        return self.async_show_form(step_id="edit_room_details", data_schema=vol.Schema({
+        fields = {
             vol.Required(CONF_CLIMATES, default=_climates(cur)): sel.EntitySelector(sel.EntitySelectorConfig(domain="climate", multiple=True, exclude_entities=self._used(skip=self._editing))),
             sensor_key: sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="temperature")),
-        }), description_placeholders={"room": self._editing})
+        }
+        units = o.get(CONF_AC_UNITS) or []
+        if o.get(CONF_MODE) == MODE_COMBI_AC and units:
+            fields[vol.Optional(CONF_AC, description={"suggested_value": cur.get(CONF_AC)}) if cur.get(CONF_AC) else vol.Optional(CONF_AC)] = sel.EntitySelector(
+                sel.EntitySelectorConfig(domain="climate", include_entities=units))
+        return self.async_show_form(step_id="edit_room_details", data_schema=vol.Schema(fields), description_placeholders={"room": self._editing})
 
     async def async_step_remove_room(self, user_input=None):
         o = dict(self.config_entry.options)

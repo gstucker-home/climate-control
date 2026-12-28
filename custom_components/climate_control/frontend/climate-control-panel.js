@@ -191,7 +191,9 @@ class ClimateControlPanel extends HTMLElement {
           const en = (this._st(x.r.enabled_entity) || {}).state === "on";
           const b = x.el.querySelector(".en"); b.classList.toggle("on", en);
           const oth = x.el.querySelector(".others");
-          oth.innerHTML = x.r.climates.slice(1).map((c) => { const st = this._st(c), a = st ? st.attributes : {}; return st ? `${esc(a.friendly_name || c)}: ${a.current_temperature ?? "–"} °C → ${a.temperature ?? "–"} °C` : ""; }).join("<br>") + (x.r.sensor && this._ok(x.r.sensor) ? `<br>Room sensor: ${this._st(x.r.sensor).state} °C` : "");
+          const ms = x.r.method_entity ? this._st(x.r.method_entity) : null, ac = x.r.ac ? this._st(x.r.ac) : null;
+          const acLine = (ms ? `Heating with: <b>${esc(ms.state)}</b>` : "") + (ac ? `<br>Air conditioner: ${ac.state === "off" ? "off" : (ac.attributes.current_temperature ?? "–") + " °C → " + (ac.attributes.temperature ?? "–") + " °C" + (ac.attributes.hvac_action ? ", " + esc(ac.attributes.hvac_action) : "")}` : "");
+          oth.innerHTML = (acLine ? acLine + "<br>" : "") + x.r.climates.slice(1).map((c) => { const st = this._st(c), a = st ? st.attributes : {}; return st ? `${esc(a.friendly_name || c)}: ${a.current_temperature ?? "–"} °C → ${a.temperature ?? "–"} °C` : ""; }).join("<br>") + (x.r.sensor && this._ok(x.r.sensor) ? `<br>Room sensor: ${this._st(x.r.sensor).state} °C` : "");
         });
       },
     };
@@ -276,6 +278,7 @@ class ClimateControlPanel extends HTMLElement {
     const num = (x) => (x === null || x === undefined || x === "" || isNaN(+x) ? null : +x);
     const lbl = (c) => { const d = devs[(ents[c] || {}).device_id]; return d ? d.model || d.name : c; };
     const th = r.climates.map((c) => ({ id: c, st: this._st(c), label: lbl(c) })).filter((x) => x.st);
+    if (r.ac && this._st(r.ac)) th.push({ id: r.ac, st: this._st(r.ac), label: "Air conditioner" });
     const row = {};
     const per = (fn) => th.map((x) => { const v = fn(x.st.attributes, x.st); return v ? [...v, x.label] : null; }).filter(Boolean);
     const rs = this._ok(r.sensor);
@@ -285,6 +288,8 @@ class ClimateControlPanel extends HTMLElement {
     row["Target"] = per((a) => (num(a.temperature) === null ? null : [null, a.temperature + " °C"]));
     row["Mode"] = per((a, s) => (s.state === "unavailable" ? null : [s.state === "heat" ? "o" : s.state === "off" ? "w" : "g", cap(s.state)]));
     row["Action"] = per((a) => (a.hvac_action ? [a.hvac_action === "heating" ? "o" : "w", cap(a.hvac_action)] : null));
+    const mst = r.method_entity ? this._st(r.method_entity) : null;
+    row["Heating with"] = mst ? [[mst.state === "Air conditioner" ? "g" : null, mst.state]] : [];
     const hum = per((a) => (num(a.current_humidity) === null ? null : [null, Math.round(a.current_humidity) + "%"]));
     infos.forEach((i) => { const s = this._ok(i.humidity); if (s && num(s.state) !== null) hum.push([null, Math.round(s.state) + "%", i.label]); });
     row["Humidity"] = hum.slice(0, 1).map((x) => [x[0], x[1], null]);
@@ -300,7 +305,7 @@ class ClimateControlPanel extends HTMLElement {
   }
   _status(v) {
     const d = this._data, cols = this._floorGroups(d.rooms).flatMap((g) => g.rooms).concat(this._orphans()).map((r) => ({ r, floor: r.orphan ? null : this._floorOf(r), ...this._cells(r) }));
-    const labels = ["Current temp", "Target", "Mode", "Action", "Humidity", "Battery", "Signal"];
+    const labels = ["Current temp", "Target", "Mode", "Action", ...(cols.some((c) => c.r.method_entity) ? ["Heating with"] : []), "Humidity", "Battery", "Signal"];
     const fmt = (items) => items.map((x) => (x[0] ? DOT[x[0]] + " " : "") + (items.length > 1 && x[2] ? `<span class="sub">${esc(x[2])}</span> ` : "") + esc(x[1])).join("<br>");
     let h = `<div class="card scroll"><table><tr><th></th>${cols.map((c, i) => `<th><button data-act="pop" data-i="${i}">${esc(c.r.name)}</button>${c.r.orphan ? '<div class="sub">view only</div>' : (c.floor ? `<div class="sub">${esc(c.floor.name)}</div>` : "")}</th>`).join("")}</tr>`;
     labels.forEach((l) => { h += `<tr><td>${l}</td>${cols.map((c) => { const x = c.row[l]; return x && x.length ? `<td>${fmt(x)}</td>` : `<td class="na">N/A</td>`; }).join("")}</tr>`; });
@@ -369,7 +374,7 @@ class ClimateControlPanel extends HTMLElement {
       <div class="row"><span>Night rate starts</span><span><input data-f="night_start" type="time" value="${t(c.night_start)}"></span></div>
       <div class="row"><span>Night rate ends</span><span><input data-f="night_end" type="time" value="${t(c.night_end)}"></span></div>
       <div class="row"><span>I have a home battery</span><span><input data-f="battery_enabled" type="checkbox" ${c.battery_enabled ? "checked" : ""}></span></div>
-      ${n("battery_roundtrip", "Battery round-trip efficiency", "%", 1)}${n("battery_reserve", "Battery reserve", "%", 1)}
+      ${n("battery_roundtrip", "Battery round-trip efficiency", "%", 1)}${n("battery_reserve", "Battery reserve", "%", 1)}${n("swap_minutes", "Minimum time between switching gas and air conditioner", "min", 1)}
       <div style="margin-top:10px">Air conditioner efficiency by outside temperature<div class="sub">Pairs of "outside °C: efficiency", for example 7: 4.5, 2: 3.8, -7: 2.8. Use your unit's datasheet. Below the coldest temperature listed, gas is used.</div>
         <textarea data-f="cop_table" rows="3" style="width:100%;box-sizing:border-box;margin-top:6px;font:inherit;padding:6px;border-radius:6px;border:1px solid var(--divider-color);background:var(--secondary-background-color);color:var(--primary-text-color)">${esc(c.cop_table || "")}</textarea></div>
       <div class="sub" style="margin-top:8px">The outside temperature sensor and battery charge sensor are set under the gear icon, Energy prices and air conditioning.</div>

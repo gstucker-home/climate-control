@@ -31,6 +31,7 @@ class Manager:
         self._guards: dict[str, callable] = {}
         self._unsubs: list = []
         self._choice: str | None = None
+        self._choice_since = None
 
     # ---- configuration -------------------------------------------------
     @property
@@ -42,7 +43,7 @@ class Manager:
         out = {}
         for r in self.opts.get(CONF_ROOMS, []):
             climates = list(r.get(CONF_CLIMATES) or ([r[CONF_CLIMATE]] if r.get(CONF_CLIMATE) else []))
-            out[slugify(r[CONF_ROOM_NAME])] = {"name": r[CONF_ROOM_NAME], "climates": climates, "climate": climates[0] if climates else None, "sensor": r.get(CONF_SENSOR)}
+            out[slugify(r[CONF_ROOM_NAME])] = {"name": r[CONF_ROOM_NAME], "climates": climates, "climate": climates[0] if climates else None, "sensor": r.get(CONF_SENSOR), "ac": r.get(CONF_AC)}
         return out
 
     @property
@@ -73,8 +74,30 @@ class Manager:
     def energy(self) -> dict:
         """Current gas versus air conditioning costs (pence per kWh of heat)."""
         snap = cost.snapshot(self.opts, dt_util.now(), self._number(self.opts.get(CONF_OUTSIDE)), self._number(self.opts.get(CONF_BATTERY_SOC)), self._choice)
-        self._choice = snap["cheapest"]
+        new, now = snap["cheapest"], dt_util.utcnow()
+        held = self._choice_since is not None and (now - self._choice_since).total_seconds() < float(self.opts.get(CONF_SWAP, SWAP_MINUTES)) * 60
+        if self._choice is not None and new != self._choice and held and not snap["reason"]:
+            new = snap["cheapest"] = self._choice  # too soon to swap again (missing data always falls back to gas at once)
+        elif new != self._choice:
+            self._choice_since = now
+        self._choice = new
         return snap
+
+    def room_method(self, key: str):
+        """None without an air conditioner; else 'ac', 'gas' or 'idle' (room switched off, away, or not following a schedule)."""
+        ac = self.rooms[key]["ac"]
+        if not self.ac_mode or not ac:
+            return None
+        rs = self.room_state(key)
+        if self.data["away"] or not rs["enabled"] or not rs["ha"]:
+            return "idle"
+        st = self._usable(ac)
+        if st is None:
+            return "gas"
+        wanted, lowest = self.scheduled_temp(key), st.attributes.get("min_temp")
+        if wanted is not None and lowest is not None and wanted < float(lowest):
+            return "gas"  # the unit cannot heat to a setpoint this low (for example a 10 degree setback)
+        return "ac" if self.energy()["cheapest"] == "ac" else "gas"
 
     def energy_sources(self) -> list[str]:
         return [e for e in (self.opts.get(CONF_OUTSIDE), self.opts.get(CONF_BATTERY_SOC)) if e]
@@ -95,7 +118,10 @@ class Manager:
         sensors = [r["sensor"] for r in self.rooms.values() if r["sensor"]]
         if sensors:
             self._unsubs.append(async_track_state_change_event(self.hass, sensors, self._sensor_changed))
+        if self.ac_mode and self.energy_sources():
+            self._unsubs.append(async_track_state_change_event(self.hass, self.energy_sources(), self._energy_changed))
         self._ticks = 0
+        self._unsubs.append(async_call_later(self.hass, 5, self._startup_apply))
         self._unsubs.append(async_track_time_interval(self.hass, self._tick, timedelta(minutes=1)))
         self.evaluate_boiler()
 
@@ -127,8 +153,48 @@ class Manager:
         if self.data["away"] or key not in self.rooms:
             return
         rs = self.room_state(key)
+        method = self.room_method(key)
         for ent in self.rooms[key]["climates"]:
-            await self._apply_one(key, ent, rs, force)
+            if method == "ac":
+                await self._hold_frost(ent)  # the air conditioner heats this room, so the valves stay shut
+            else:
+                await self._apply_one(key, ent, rs, force)
+        await self._apply_ac(key, method, force)
+        self._remember_method(key, method)
+
+    def _remember_method(self, key: str, method) -> None:
+        methods = self.data.setdefault("methods", {})
+        if methods.get(key) != method:
+            methods[key] = method
+            self._store.async_delay_save(lambda: self.data, 2)
+
+    async def _apply_ac(self, key: str, method, force: bool) -> None:
+        ac = self.rooms[key]["ac"]
+        st = self._usable(ac) if ac else None
+        if st is None:
+            return
+        modes = st.attributes.get("hvac_modes", [])
+        if method == "ac":
+            if "heat" in modes and st.state != "heat":
+                await self._climate("set_hvac_mode", ac, hvac_mode="heat")
+            temp = self.scheduled_temp(key)
+            if temp is not None:
+                target = max(float(st.attributes.get("min_temp", 0) or 0), temp)
+                if st.attributes.get("temperature") != target:
+                    await self._climate("set_temperature", ac, temperature=target)
+        elif st.state != "off" and "off" in modes and (self.data.get("methods", {}).get(key) == "ac" or (force and not self.room_state(key)["enabled"])):
+            await self._climate("set_hvac_mode", ac, hvac_mode="off")
+
+    @callback
+    def _energy_changed(self, _event) -> None:
+        self.hass.async_create_task(self._reapply_ac())
+
+    async def _reapply_ac(self) -> None:
+        for key, r in self.rooms.items():
+            if r["ac"] and self.room_state(key)["ha"]:
+                await self.apply_room(key)
+        async_dispatcher_send(self.hass, SIGNAL_UPDATE)
+        self.evaluate_boiler()
 
     async def _apply_one(self, key: str, ent: str, rs: dict, force: bool) -> None:
         st = self._usable(ent)
@@ -166,6 +232,14 @@ class Manager:
         self._save()
         await self.apply_room(key)
 
+    async def _startup_apply(self, _now) -> None:
+        """After a start or reload, bring rooms in line at once instead of waiting for the next minute."""
+        for key in self.rooms:
+            if self.room_state(key)["ha"]:
+                await self.apply_room(key)
+        async_dispatcher_send(self.hass, SIGNAL_UPDATE)
+        self.evaluate_boiler()
+
     async def _tick(self, _now) -> None:
         self._ticks += 1
         await self._push_external(refresh=self._ticks % 10 == 0)
@@ -189,6 +263,7 @@ class Manager:
                 self.room_state(key)["enabled"] = False
                 for c in r["climates"]:
                     await self._hold_frost(c)
+                await self._ac_off(key)
         else:
             self.data["away"] = False
             pre = self.data.get("pre_away", {})
@@ -211,9 +286,18 @@ class Manager:
         st = self._usable(entity)
         if st is None:
             return
-        if st.state == "off" and "heat" in st.attributes.get("hvac_modes", []):
+        if st.state != "heat" and "heat" in st.attributes.get("hvac_modes", []):
             await self._climate("set_hvac_mode", entity, hvac_mode="heat")
-        await self._climate("set_temperature", entity, temperature=self._frost_target(st))
+        want = self._frost_target(st)
+        if st.attributes.get("temperature") != want:
+            await self._climate("set_temperature", entity, temperature=want)
+
+    async def _ac_off(self, key: str) -> None:
+        ac = self.rooms[key]["ac"]
+        st = self._usable(ac) if ac else None
+        if st is not None and st.state != "off" and "off" in st.attributes.get("hvac_modes", []):
+            await self._climate("set_hvac_mode", ac, hvac_mode="off")
+        self._remember_method(key, "idle")
 
     # ---- guards --------------------------------------------------------
     @callback

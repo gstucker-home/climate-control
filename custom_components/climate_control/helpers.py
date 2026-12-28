@@ -4,7 +4,7 @@ from __future__ import annotations
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.util import slugify
 
-from .const import CONF_CLIMATE, CONF_CLIMATES, CONF_ROOM_NAME, CONF_ROOMS
+from .const import CONF_AC_UNITS, CONF_CLIMATE, CONF_CLIMATES, CONF_ROOM_NAME, CONF_ROOMS
 
 
 def area_id(hass, entity_id: str):
@@ -40,7 +40,8 @@ def room_climates(room: dict) -> list[str]:
 
 
 def used_climates(options, skip: str | None = None) -> list[str]:
-    return [c for r in options.get(CONF_ROOMS, []) if r[CONF_ROOM_NAME] != skip for c in room_climates(r)]
+    """Entities that cannot be chosen as a room thermostat: those already in another room, and air conditioner units."""
+    return [c for r in options.get(CONF_ROOMS, []) if r[CONF_ROOM_NAME] != skip for c in room_climates(r)] + list(options.get(CONF_AC_UNITS) or [])
 
 
 def pending_rooms(hass, options) -> list[dict]:

@@ -55,6 +55,7 @@ def ws_get(hass, connection, msg):
         "days": DAYS,
         "rooms": [{
             "key": k, "name": r["name"], "climate": r["climate"], "climates": r["climates"], "sensor": r["sensor"], "steps": m.room_state(k)["steps"],
+            "ac": r["ac"], "method": m.room_method(k), "method_entity": ent("sensor", f"{k}_method") if r["ac"] else None,
             "enabled_entity": ent("switch", f"{k}_enabled"),
             "ha_entity": ent("switch", f"{k}_ha"),
             "setpoint_entity": ent("sensor", f"{k}_setpoint"),
@@ -115,7 +116,7 @@ def ws_add_rooms(hass, connection, msg):
     connection.send_result(msg["id"], {"added": added})
 
 
-ENERGY_KEYS = [CONF_GAS_PRICE, CONF_BOILER_EFF, CONF_RATE_DAY, CONF_RATE_NIGHT, CONF_NIGHT_START, CONF_NIGHT_END, CONF_COP_TABLE, CONF_BATTERY, CONF_BATTERY_RT, CONF_BATTERY_RESERVE]
+ENERGY_KEYS = [CONF_GAS_PRICE, CONF_BOILER_EFF, CONF_RATE_DAY, CONF_RATE_NIGHT, CONF_NIGHT_START, CONF_NIGHT_END, CONF_COP_TABLE, CONF_BATTERY, CONF_BATTERY_RT, CONF_BATTERY_RESERVE, CONF_SWAP]
 _PRICE = vol.All(vol.Coerce(float), vol.Range(min=0, max=200))
 _PCT = vol.All(vol.Coerce(float), vol.Range(min=0, max=100))
 
@@ -127,6 +128,7 @@ _PCT = vol.All(vol.Coerce(float), vol.Range(min=0, max=100))
     vol.Optional(CONF_BOILER_EFF): vol.All(vol.Coerce(float), vol.Range(min=30, max=100)),
     vol.Optional(CONF_BATTERY_RT): vol.All(vol.Coerce(float), vol.Range(min=50, max=100)),
     vol.Optional(CONF_BATTERY_RESERVE): _PCT,
+    vol.Optional(CONF_SWAP): vol.All(vol.Coerce(float), vol.Range(min=0, max=120)),
     vol.Optional(CONF_NIGHT_START): str, vol.Optional(CONF_NIGHT_END): str, vol.Optional(CONF_COP_TABLE): str, vol.Optional(CONF_BATTERY): bool,
 })
 @websocket_api.async_response

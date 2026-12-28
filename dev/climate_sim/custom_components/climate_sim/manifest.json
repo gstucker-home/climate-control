@@ -1,0 +1,11 @@
+{
+  "domain": "climate_sim",
+  "name": "Climate Simulator (test rig)",
+  "version": "0.1.0",
+  "config_flow": true,
+  "documentation": "https://example.invalid",
+  "codeowners": [],
+  "requirements": [],
+  "dependencies": [],
+  "iot_class": "calculated"
+}

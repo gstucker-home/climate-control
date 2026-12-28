@@ -28,7 +28,9 @@
           "battery_enabled": "I have a home battery",
           "battery_soc": "Battery charge sensor (optional)",
           "battery_roundtrip": "Battery round-trip efficiency",
-          "battery_reserve": "Battery reserve (do not count it below this charge)"
+          "battery_reserve": "Battery reserve (do not count it below this charge)",
+          "ac_units": "Air conditioner units (all of them, any rooms)",
+          "swap_minutes": "Minimum minutes between switching heating method"
         }
       }
     },
@@ -99,10 +101,11 @@
       },
       "edit_room_details": {
         "title": "Edit {room}",
-        "description": "Add or remove thermostats, or set the room temperature sensor. Valves that accept an outside reading (such as the Sonoff TRVZB) will use the sensor instead of their own.",
+        "description": "Add or remove thermostats, or set the room temperature sensor. Valves that accept an outside reading (such as the Sonoff TRVZB) will use the sensor instead of their own. If an air conditioner heats this room, choose it at the bottom: Climate Control then uses whichever of gas or the air conditioner is cheaper.",
         "data": {
           "climates": "Thermostats",
-          "temp_sensor": "Room temperature sensor (optional)"
+          "temp_sensor": "Room temperature sensor (optional)",
+          "ac_climate": "Air conditioner heating this room (optional)"
         }
       },
       "energy": {
@@ -120,7 +123,9 @@
           "battery_enabled": "I have a home battery",
           "battery_soc": "Battery charge sensor (optional)",
           "battery_roundtrip": "Battery round-trip efficiency",
-          "battery_reserve": "Battery reserve (do not count it below this charge)"
+          "battery_reserve": "Battery reserve (do not count it below this charge)",
+          "ac_units": "Air conditioner units (all of them, any rooms)",
+          "swap_minutes": "Minimum minutes between switching heating method"
         }
       }
     },
