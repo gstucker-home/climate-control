@@ -4,6 +4,7 @@ from __future__ import annotations
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.const import UnitOfTemperature
+from homeassistant.core import callback
 from homeassistant.helpers.event import async_track_state_change_event
 
 from .const import DOMAIN
@@ -54,7 +55,11 @@ class EnergySensor(CCEntity, SensorEntity):
         await super().async_added_to_hass()
         srcs = self.manager.energy_sources()
         if srcs:
-            self.async_on_remove(async_track_state_change_event(self.hass, srcs, lambda _e: self.async_write_ha_state()))
+            self.async_on_remove(async_track_state_change_event(self.hass, srcs, self._source_changed))
+
+    @callback
+    def _source_changed(self, _event) -> None:
+        self.async_write_ha_state()
 
     @property
     def native_value(self):

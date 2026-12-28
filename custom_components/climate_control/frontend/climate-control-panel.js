@@ -193,7 +193,17 @@ class ClimateControlPanel extends HTMLElement {
           const oth = x.el.querySelector(".others");
           const ms = x.r.method_entity ? this._st(x.r.method_entity) : null, ac = x.r.ac ? this._st(x.r.ac) : null;
           const acLine = (ms ? `Heating with: <b>${esc(ms.state)}</b>` : "") + (ac ? `<br>Air conditioner: ${ac.state === "off" ? "off" : (ac.attributes.current_temperature ?? "–") + " °C → " + (ac.attributes.temperature ?? "–") + " °C" + (ac.attributes.hvac_action ? ", " + esc(ac.attributes.hvac_action) : "")}` : "");
-          oth.innerHTML = (acLine ? acLine + "<br>" : "") + x.r.climates.slice(1).map((c) => { const st = this._st(c), a = st ? st.attributes : {}; return st ? `${esc(a.friendly_name || c)}: ${a.current_temperature ?? "–"} °C → ${a.temperature ?? "–"} °C` : ""; }).join("<br>") + (x.r.sensor && this._ok(x.r.sensor) ? `<br>Room sensor: ${this._st(x.r.sensor).state} °C` : "");
+          const coolLine = x.r.ac ? `<br>Cools above: <b>${x.r.cool == null ? "off" : x.r.cool + " °C"}</b> <a href="#" class="cl">change</a>` : "";
+          oth.innerHTML = (acLine ? acLine + coolLine + "<br>" : "") + x.r.climates.slice(1).map((c) => { const st = this._st(c), a = st ? st.attributes : {}; return st ? `${esc(a.friendly_name || c)}: ${a.current_temperature ?? "–"} °C → ${a.temperature ?? "–"} °C` : ""; }).join("<br>") + (x.r.sensor && this._ok(x.r.sensor) ? `<br>Room sensor: ${this._st(x.r.sensor).state} °C` : "");
+          const cl = oth.querySelector(".cl");
+          if (cl) cl.onclick = async (ev) => {
+            ev.preventDefault();
+            const v = window.prompt(`Cool ${x.r.name} with the air conditioner above what temperature (°C)? It is kept at least 1 °C above the room's heating schedule. Leave empty for no cooling.`, x.r.cool ?? "");
+            if (v === null) return;
+            const n = v.trim() === "" ? null : Number(v);
+            if (n !== null && !(n >= 16 && n <= 30)) { window.alert("Enter a temperature from 16 to 30."); return; }
+            try { await this._hass.callWS({ type: "climate_control/set_cool", room: x.r.key, value: n }); } catch (e) { window.alert("Could not save: " + (e.message || "error")); }
+          };
         });
       },
     };

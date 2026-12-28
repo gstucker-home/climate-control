@@ -25,6 +25,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_pending)
     websocket_api.async_register_command(hass, ws_add_rooms)
     websocket_api.async_register_command(hass, ws_set_energy)
+    websocket_api.async_register_command(hass, ws_set_cool)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "climate_control/get"})
@@ -55,7 +56,7 @@ def ws_get(hass, connection, msg):
         "days": DAYS,
         "rooms": [{
             "key": k, "name": r["name"], "climate": r["climate"], "climates": r["climates"], "sensor": r["sensor"], "steps": m.room_state(k)["steps"],
-            "ac": r["ac"], "method": m.room_method(k), "method_entity": ent("sensor", f"{k}_method") if r["ac"] else None,
+            "ac": r["ac"], "cool": r["cool"], "method": m.room_method(k), "method_entity": ent("sensor", f"{k}_method") if r["ac"] else None,
             "enabled_entity": ent("switch", f"{k}_enabled"),
             "ha_entity": ent("switch", f"{k}_ha"),
             "setpoint_entity": ent("sensor", f"{k}_setpoint"),
@@ -151,3 +152,28 @@ async def ws_set_energy(hass, connection, msg):
         return
     hass.config_entries.async_update_entry(m.entry, options={**m.entry.options, **new})
     connection.send_result(msg["id"], {"saved": list(new)})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): "climate_control/set_cool",
+    vol.Required("room"): str,
+    vol.Required("value"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=16, max=30))),
+})
+@websocket_api.async_response
+async def ws_set_cool(hass, connection, msg):
+    m = _manager(hass)
+    if m is None or not m.ac_mode or msg["room"] not in m.rooms or not m.rooms[msg["room"]]["ac"]:
+        connection.send_error(msg["id"], "not_available", "That room has no air conditioner")
+        return
+    rooms = []
+    for r in m.opts.get(CONF_ROOMS, []):
+        r = dict(r)
+        if slugify(r[CONF_ROOM_NAME]) == msg["room"]:
+            if msg["value"] is None:
+                r.pop(CONF_COOL, None)
+            else:
+                r[CONF_COOL] = float(msg["value"])
+        rooms.append(r)
+    hass.config_entries.async_update_entry(m.entry, options={**m.opts, CONF_ROOMS: rooms})
+    connection.send_result(msg["id"], {"saved": True})

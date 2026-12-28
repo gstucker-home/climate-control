@@ -115,6 +115,9 @@ class Manager:
                 temp = float(st.attributes.get("current_temperature"))
             except (TypeError, ValueError):
                 return bool(state.get(key))
+        wanted = self.scheduled_temp(key)
+        if wanted is not None:
+            limit = max(float(limit), wanted + COOL_START)  # never cool against the room's own heating schedule
         on = bool(state.get(key))
         if on and temp <= float(limit):
             on = False
@@ -201,7 +204,9 @@ class Manager:
         if method == "cool":
             if st.state != "cool":
                 await self._climate("set_hvac_mode", ac, hvac_mode="cool")
-            target = max(float(st.attributes.get("min_temp", 0) or 0), float(self.rooms[key]["cool"]))
+            wanted = self.scheduled_temp(key)
+            limit = float(self.rooms[key]["cool"])
+            target = max(float(st.attributes.get("min_temp", 0) or 0), limit if wanted is None else max(limit, wanted + COOL_START))
             if st.attributes.get("temperature") != target:
                 await self._climate("set_temperature", ac, temperature=target)
         elif method == "ac":
@@ -212,7 +217,7 @@ class Manager:
                 target = max(float(st.attributes.get("min_temp", 0) or 0), temp)
                 if st.attributes.get("temperature") != target:
                     await self._climate("set_temperature", ac, temperature=target)
-        elif st.state != "off" and "off" in modes and (self.data.get("methods", {}).get(key) in ("ac", "cool") or (force and not self.room_state(key)["enabled"])):
+        elif st.state != "off" and "off" in modes and (method == "gas" or self.data.get("methods", {}).get(key) in ("ac", "cool") or (force and not self.room_state(key)["enabled"])):
             await self._climate("set_hvac_mode", ac, hvac_mode="off")
 
     @callback
