@@ -105,7 +105,8 @@
         "data": {
           "climates": "Thermostats",
           "temp_sensor": "Room temperature sensor (optional)",
-          "ac_climate": "Air conditioner heating this room (optional)"
+          "ac_climate": "Air conditioner heating this room (optional)",
+          "cool_above": "Cool with the air conditioner above this temperature (optional, leave empty for no cooling)"
         }
       },
       "energy": {

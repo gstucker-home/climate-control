@@ -29,6 +29,8 @@ CONF_AC_UNITS = "ac_units"  # climate entities that are air conditioners, never 
 CONF_AC = "ac_climate"      # per room: which air conditioner heats it
 SWAP_MINUTES = 15           # default minimum time between switching heating method
 CONF_SWAP = "swap_minutes"
+CONF_COOL = "cool_above"    # per room: cool with the air conditioner above this temperature (optional)
+COOL_START = 1.0            # start cooling this many degrees above the limit, stop once back at it
 DEFAULT_COP_TABLE = "7: 4.5, 2: 3.8, -2: 3.3, -7: 2.8"
 DEFAULTS = {
     CONF_FROST: 7.0, CONF_MIN_ON: 3, CONF_MIN_OFF: 1, CONF_OFF_DELAY: 1,

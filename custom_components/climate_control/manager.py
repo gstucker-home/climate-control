@@ -43,7 +43,7 @@ class Manager:
         out = {}
         for r in self.opts.get(CONF_ROOMS, []):
             climates = list(r.get(CONF_CLIMATES) or ([r[CONF_CLIMATE]] if r.get(CONF_CLIMATE) else []))
-            out[slugify(r[CONF_ROOM_NAME])] = {"name": r[CONF_ROOM_NAME], "climates": climates, "climate": climates[0] if climates else None, "sensor": r.get(CONF_SENSOR), "ac": r.get(CONF_AC)}
+            out[slugify(r[CONF_ROOM_NAME])] = {"name": r[CONF_ROOM_NAME], "climates": climates, "climate": climates[0] if climates else None, "sensor": r.get(CONF_SENSOR), "ac": r.get(CONF_AC), "cool": r.get(CONF_COOL)}
         return out
 
     @property
@@ -94,10 +94,34 @@ class Manager:
         st = self._usable(ac)
         if st is None:
             return "gas"
+        if self._cooling(key, st):
+            return "cool"
         wanted, lowest = self.scheduled_temp(key), st.attributes.get("min_temp")
         if wanted is not None and lowest is not None and wanted < float(lowest):
             return "gas"  # the unit cannot heat to a setpoint this low (for example a 10 degree setback)
         return "ac" if self.energy()["cheapest"] == "ac" else "gas"
+
+    def _cooling(self, key: str, st) -> bool:
+        """Cooling with hysteresis: starts COOL_START degrees above the room's limit, stops when back at it."""
+        state = self.data.setdefault("cooling", {})
+        limit = self.rooms[key]["cool"]
+        if limit is None or "cool" not in st.attributes.get("hvac_modes", []):
+            state[key] = False
+            return False
+        sensor = self.rooms[key]["sensor"]
+        temp = self._number(sensor) if sensor else None
+        if temp is None:
+            try:
+                temp = float(st.attributes.get("current_temperature"))
+            except (TypeError, ValueError):
+                return bool(state.get(key))
+        on = bool(state.get(key))
+        if on and temp <= float(limit):
+            on = False
+        elif not on and temp >= float(limit) + COOL_START:
+            on = True
+        state[key] = on
+        return on
 
     def energy_sources(self) -> list[str]:
         return [e for e in (self.opts.get(CONF_OUTSIDE), self.opts.get(CONF_BATTERY_SOC)) if e]
@@ -155,7 +179,7 @@ class Manager:
         rs = self.room_state(key)
         method = self.room_method(key)
         for ent in self.rooms[key]["climates"]:
-            if method == "ac":
+            if method in ("ac", "cool"):
                 await self._hold_frost(ent)  # the air conditioner heats this room, so the valves stay shut
             else:
                 await self._apply_one(key, ent, rs, force)
@@ -174,7 +198,13 @@ class Manager:
         if st is None:
             return
         modes = st.attributes.get("hvac_modes", [])
-        if method == "ac":
+        if method == "cool":
+            if st.state != "cool":
+                await self._climate("set_hvac_mode", ac, hvac_mode="cool")
+            target = max(float(st.attributes.get("min_temp", 0) or 0), float(self.rooms[key]["cool"]))
+            if st.attributes.get("temperature") != target:
+                await self._climate("set_temperature", ac, temperature=target)
+        elif method == "ac":
             if "heat" in modes and st.state != "heat":
                 await self._climate("set_hvac_mode", ac, hvac_mode="heat")
             temp = self.scheduled_temp(key)
@@ -182,7 +212,7 @@ class Manager:
                 target = max(float(st.attributes.get("min_temp", 0) or 0), temp)
                 if st.attributes.get("temperature") != target:
                     await self._climate("set_temperature", ac, temperature=target)
-        elif st.state != "off" and "off" in modes and (self.data.get("methods", {}).get(key) == "ac" or (force and not self.room_state(key)["enabled"])):
+        elif st.state != "off" and "off" in modes and (self.data.get("methods", {}).get(key) in ("ac", "cool") or (force and not self.room_state(key)["enabled"])):
             await self._climate("set_hvac_mode", ac, hvac_mode="off")
 
     @callback

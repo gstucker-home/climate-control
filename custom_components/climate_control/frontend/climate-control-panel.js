@@ -289,7 +289,7 @@ class ClimateControlPanel extends HTMLElement {
     row["Mode"] = per((a, s) => (s.state === "unavailable" ? null : [s.state === "heat" ? "o" : s.state === "off" ? "w" : "g", cap(s.state)]));
     row["Action"] = per((a) => (a.hvac_action ? [a.hvac_action === "heating" ? "o" : "w", cap(a.hvac_action)] : null));
     const mst = r.method_entity ? this._st(r.method_entity) : null;
-    row["Heating with"] = mst ? [[mst.state === "Air conditioner" ? "g" : null, mst.state]] : [];
+    row["Heating with"] = mst ? [[["Air conditioner", "Cooling"].includes(mst.state) ? "g" : null, mst.state]] : [];
     const hum = per((a) => (num(a.current_humidity) === null ? null : [null, Math.round(a.current_humidity) + "%"]));
     infos.forEach((i) => { const s = this._ok(i.humidity); if (s && num(s.state) !== null) hum.push([null, Math.round(s.state) + "%", i.label]); });
     row["Humidity"] = hum.slice(0, 1).map((x) => [x[0], x[1], null]);
