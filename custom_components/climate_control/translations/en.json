@@ -1,0 +1,93 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Climate Control",
+        "description": "Choose the switch that calls your boiler. Rooms are added afterwards from the integration's Configure button.",
+        "data": {
+          "boiler_switch": "Boiler switch",
+          "frost_temp": "Frost protection temperature",
+          "min_on_minutes": "Minimum boiler on time",
+          "min_off_minutes": "Minimum boiler off time",
+          "off_delay_minutes": "Delay before switching off"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Climate Control is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Climate Control",
+        "menu_options": {
+          "add_all": "Add all my thermostats",
+          "add_room": "Add a room",
+          "edit_room": "Edit a room",
+          "remove_room": "Remove a room",
+          "settings": "Boiler settings"
+        }
+      },
+      "settings": {
+        "title": "Boiler settings",
+        "data": {
+          "boiler_switch": "Boiler switch",
+          "frost_temp": "Frost protection temperature",
+          "min_on_minutes": "Minimum boiler on time",
+          "min_off_minutes": "Minimum boiler off time",
+          "off_delay_minutes": "Delay before switching off"
+        }
+      },
+      "add_room": {
+        "title": "Add a room",
+        "description": "Choose one or more thermostats for this room, for example a room stat and its radiator valves. You can name the room on the next screen.",
+        "data": {
+          "climates": "Thermostats"
+        }
+      },
+      "remove_room": {
+        "title": "Remove a room",
+        "data": {
+          "remove": "Rooms to remove"
+        }
+      },
+      "add_room_name": {
+        "title": "Name the room",
+        "description": "The name is suggested from the thermostat's area in Home Assistant. A room temperature sensor is optional: valves that accept an outside reading (such as the Sonoff TRVZB) will use it instead of their own sensor.",
+        "data": {
+          "name": "Room name",
+          "temp_sensor": "Room temperature sensor (optional)"
+        }
+      },
+      "add_all": {
+        "title": "Add all my thermostats",
+        "description": "These rooms will be added. Thermostats in the same Home Assistant area share a room:\n\n{rooms}",
+        "data": {
+          "confirm": "Add them"
+        }
+      },
+      "edit_room": {
+        "title": "Edit a room",
+        "data": {
+          "room": "Room"
+        }
+      },
+      "edit_room_details": {
+        "title": "Edit {room}",
+        "description": "Add or remove thermostats, or set the room temperature sensor. Valves that accept an outside reading (such as the Sonoff TRVZB) will use the sensor instead of their own.",
+        "data": {
+          "climates": "Thermostats",
+          "temp_sensor": "Room temperature sensor (optional)"
+        }
+      }
+    },
+    "error": {
+      "name_exists": "A room with that name already exists."
+    },
+    "abort": {
+      "no_new_thermostats": "Every thermostat is already in a room.",
+      "no_rooms": "There are no rooms to edit yet."
+    }
+  }
+}

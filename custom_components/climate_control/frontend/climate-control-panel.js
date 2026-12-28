@@ -1,0 +1,412 @@
+/* Climate Control panel: Control, Schedules, Status, Settings. Everything is generated from the
+   configured rooms; no device or room names are hard-coded. */
+const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const DN = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
+const DOT = { g: "\u{1F7E2}", a: "\u{1F7E1}", r: "\u{1F534}", b: "\u{1F535}", o: "\u{1F7E0}", w: "\u26AA" };
+const mins = (t) => { const p = String(t).split(":"); return +p[0] * 60 + +p[1]; };
+const hhmm = (m) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+const hue = (t) => 220 - ((Math.max(5, Math.min(25, t)) - 5) / 20) * 200;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+
+function segments(steps, day) {
+  const i = DAYS.indexOf(day);
+  const list = (steps[day] || []).slice().sort((a, b) => mins(a.start) - mins(b.start));
+  let temp = null;
+  for (let k = 1; k <= 7 && temp === null; k++) {
+    const p = steps[DAYS[(i - k + 7) % 7]] || [];
+    if (p.length) temp = p[p.length - 1].temp;
+  }
+  const out = []; let cur = 0;
+  list.forEach((s) => {
+    const m = mins(s.start);
+    if (m > cur && temp !== null) out.push({ from: cur, to: m, temp });
+    cur = m; temp = s.temp;
+  });
+  if (temp !== null && cur < 1440) out.push({ from: cur, to: 1440, temp });
+  return out;
+}
+
+const CSS = `
+:host{display:block;height:100%;overflow:auto;background:var(--lovelace-background,var(--primary-background-color));color:var(--primary-text-color);font-family:var(--paper-font-body1_-_font-family,Roboto,sans-serif)}
+.top{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--app-header-background-color,var(--card-background-color));border-bottom:1px solid var(--divider-color);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+.top h1{font-size:18px;margin:0 12px 0 0;font-weight:500}
+.tab{font:inherit;background:none;border:none;color:var(--secondary-text-color);padding:8px 12px;cursor:pointer;border-bottom:2px solid transparent}
+.tab.on{color:var(--primary-color);border-bottom-color:var(--primary-color)}
+.wrap{padding:12px;max-width:1500px;margin:0 auto}
+.card{background:var(--card-background-color);border-radius:12px;padding:12px 16px;margin-bottom:12px;box-shadow:var(--ha-card-box-shadow,none);border:1px solid var(--divider-color)}
+.card h2{margin:0 0 8px;font-size:16px;font-weight:500}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--divider-color)}
+.row:last-child{border-bottom:none}
+.sub{font-size:12px;color:var(--secondary-text-color)}
+.banner{background:var(--warning-color,#ffa600);color:#000;border-radius:12px;padding:10px 16px;margin-bottom:12px}
+.rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.room{position:relative}.room .ctl{padding:0}
+.lockov{display:none;position:absolute;inset:0;z-index:4;cursor:not-allowed;background:rgba(0,0,0,.0)}
+.locked .lockov{display:block}.locked .ctl{opacity:.5;filter:grayscale(.5)}
+.lk{display:none;position:absolute;top:8px;left:10px;z-index:5}.locked .lk{display:block}
+.bt{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--divider-color);background:var(--secondary-background-color);color:var(--primary-text-color);padding:8px 14px}
+.bt.on{background:var(--primary-color);color:var(--text-primary-color,#fff);border-color:var(--primary-color)}
+.en{width:100%;margin-top:8px}
+.sw{width:46px;height:26px;border-radius:13px;border:none;background:#666;position:relative;cursor:pointer;flex:none}
+.sw.on{background:var(--primary-color)}.sw:after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s}.sw.on:after{left:23px}
+table{border-collapse:collapse;width:100%}
+th,td{border:1px solid var(--divider-color);padding:5px 6px;text-align:center;font-size:13px}td{white-space:nowrap}td:first-child{text-align:left;color:var(--secondary-text-color)}
+th button{font:inherit;font-weight:600;color:var(--primary-color);background:none;border:none;cursor:pointer;text-decoration:underline dotted}
+.na{color:var(--disabled-text-color,#777)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.chip{font:inherit;border-radius:16px;border:1px solid var(--divider-color);background:none;color:var(--primary-text-color);padding:5px 12px;cursor:pointer}.chip.on{background:var(--primary-color);color:var(--text-primary-color,#fff);border-color:var(--primary-color)}
+.week{display:grid;grid-template-columns:46px 1fr;gap:6px 8px;align-items:center}
+.bar{position:relative;height:34px;border-radius:6px;background:var(--secondary-background-color);overflow:hidden;cursor:pointer;outline:2px solid transparent}.bar.sel{outline-color:var(--primary-color)}
+.seg{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;font-size:12px;color:#fff;text-shadow:0 0 3px #000;border-right:1px solid rgba(0,0,0,.35);overflow:hidden}
+.axis{display:flex;justify-content:space-between;font-size:11px;color:var(--secondary-text-color);grid-column:2}
+input,select{font:inherit;padding:6px;border-radius:6px;border:1px solid var(--divider-color);background:var(--secondary-background-color);color:var(--primary-text-color)}
+input[type=number]{width:80px}
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:50;display:flex;align-items:center;justify-content:center}
+.pn{background:var(--card-background-color);border-radius:14px;padding:16px 20px;min-width:300px;max-width:92vw;max-height:88vh;overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.6)}
+.pn h3{margin:14px 0 4px;font-size:12px;text-transform:uppercase;color:var(--secondary-text-color)}
+.hdr{display:flex;justify-content:space-between;align-items:center;gap:10px}.hdr h2{margin:0}
+.scroll{overflow:auto}
+.fl{margin:18px 4px 8px;font-size:18px;font-weight:500}
+`;
+
+class ClimateControlPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.tab = "control"; this._data = null; this._last = 0; this._cards = {};
+    this._edit = { room: null, day: "mon", steps: null, dirty: false }; this._pop = null; this._err = null;
+    this.shadowRoot.addEventListener("click", (e) => this._click(e));
+    this.shadowRoot.addEventListener("change", (e) => this._change(e));
+  }
+  set hass(h) {
+    this._hass = h;
+    if (!this._started) { this._started = true; this._load(); setInterval(() => { if (!this._edit.dirty) this._load(); }, 60000); }
+    const n = Date.now();
+    if (this._ctl) this._ctl.hass(h);
+    if (n - this._last < 1500) return;
+    this._last = n;
+    const a = this.shadowRoot.activeElement;
+    if (a && (a.tagName === "INPUT" || a.tagName === "SELECT")) return;
+    if (this.tab !== "control") this._view();
+    else this._ctl && this._ctl.update();
+  }
+  set narrow(v) {} set panel(v) {} set route(v) {}
+
+  async _load() {
+    try {
+      this._data = await this._hass.callWS({ type: "climate_control/get" });
+      this._err = null;
+      try { this._pending = await this._hass.callWS({ type: "climate_control/pending" }); } catch (e) { this._pending = []; }
+      const ids = this._data.rooms.map((r) => r.key).join();
+      if (ids !== this._ids) { this._ids = ids; this._ctl = null; }
+      if (!this._edit.room || !this._data.rooms.find((r) => r.key === this._edit.room)) this._pick(this._data.rooms[0] && this._data.rooms[0].key);
+    } catch (e) { this._err = e.message || "Climate Control is not set up yet."; }
+    this._shell();
+  }
+  _pick(key) {
+    const r = this._data.rooms.find((x) => x.key === key);
+    this._edit = { room: key, day: this._edit.day || "mon", steps: r ? JSON.parse(JSON.stringify(r.steps)) : null, dirty: false };
+  }
+  _st(id) { return id ? this._hass.states[id] : undefined; }
+  _ok(id) { const s = this._st(id); return s && s.state !== "unavailable" && s.state !== "unknown" ? s : null; }
+
+  _shell() {
+    const tabs = [["control", "Control"], ["schedules", "Schedules"], ["status", "Status"], ["settings", "Settings"]];
+    this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="top"><h1>Climate Control</h1>${tabs.map((t) => `<button class="tab ${this.tab === t[0] ? "on" : ""}" data-act="tab" data-t="${t[0]}">${t[1]}</button>`).join("")}</div><div class="wrap" id="view"></div>`;
+    this._view(true);
+  }
+
+  _view(force) {
+    const v = this.shadowRoot.getElementById("view");
+    if (!v) return;
+    if (this._err) { v.innerHTML = `<div class="card"><h2>Not available</h2>${esc(this._err)}<br>Add the Climate Control integration under Settings → Devices &amp; services.</div>`; return; }
+    if (!this._data) { v.innerHTML = `<div class="card">Loading…</div>`; return; }
+    if (!this._data.rooms.length && this.tab !== "settings") { v.innerHTML = `<div class="card"><h2>No rooms yet</h2>Go to Settings → Devices &amp; services → Climate Control → Configure, and choose <b>Add all my thermostats</b> or <b>Add a room</b>.</div>`; return; }
+    if (this.tab === "control") { if (force || !v.firstChild || !v.querySelector(".rooms")) this._control(v); else this._ctl.update(); }
+    else if (this.tab === "schedules") this._schedules(v);
+    else if (this.tab === "status") this._status(v);
+    else this._settings(v);
+  }
+
+  _roomArea(room) {
+    const ents = this._hass.entities || {}, devs = this._hass.devices || {};
+    const first = ents[room.climates[0]];
+    let area = first && first.area_id;
+    if (!area && first && first.device_id) area = (devs[first.device_id] || {}).area_id;
+    return area;
+  }
+  _floorOf(room) {
+    const a = (this._hass.areas || {})[this._roomArea(room)];
+    const f = a && a.floor_id && (this._hass.floors || {})[a.floor_id];
+    return f ? { id: f.floor_id, name: f.name, level: f.level ?? 0 } : null;
+  }
+  _floorGroups(rooms) {
+    const g = {};
+    rooms.forEach((r) => {
+      const f = this._floorOf(r) || { id: "_", name: "Other rooms", level: -999 };
+      (g[f.id] = g[f.id] || { title: f.name, level: f.level, rooms: [] }).rooms.push(r);
+    });
+    const list = Object.values(g).sort((a, b) => b.level - a.level);
+    if (list.length === 1 && list[0].level === -999) list[0].title = "";
+    return list;
+  }
+
+  /* ---------- Control ---------- */
+  _control(v) {
+    v.innerHTML = "";
+    const d = this._data;
+    const top = document.createElement("div");
+    v.appendChild(top);
+    const grids = {};
+    this._floorGroups(d.rooms).forEach((g) => {
+      if (g.title) { const hd = document.createElement("h2"); hd.className = "fl"; hd.textContent = g.title; v.appendChild(hd); }
+      const gr = document.createElement("div"); gr.className = "rooms"; v.appendChild(gr);
+      g.rooms.forEach((r) => { grids[r.key] = gr; });
+    });
+    const rooms = d.rooms.map((r) => {
+      const el = document.createElement("div"); el.className = "card room"; el.style.padding = "8px";
+      el.innerHTML = `<ha-icon class="lk" icon="mdi:lock"></ha-icon><div class="lockov"></div><div class="ctl"><div class="dial"></div><div class="others sub" style="padding:4px 8px"></div><button class="bt en" data-act="flag" data-e="${r.enabled_entity}"><ha-icon icon="mdi:power"></ha-icon> Enabled</button></div>`;
+      grids[r.key].appendChild(el);
+      const dial = el.querySelector(".dial");
+      const mk = () => { const c = document.createElement("hui-thermostat-card"); c.setConfig({ type: "thermostat", entity: r.climate, name: r.name }); c.hass = this._hass; dial.appendChild(c); el._dial = c; };
+      if (customElements.get("hui-thermostat-card")) mk();
+      else Promise.race([customElements.whenDefined("hui-thermostat-card"), new Promise((res) => setTimeout(res, 8000))]).then(() => { if (customElements.get("hui-thermostat-card")) mk(); else dial.innerHTML = `<div class="sub" style="padding:16px">${esc(r.name)}: dial unavailable. Open the thermostat from the Status tab.</div>`; });
+      return { r, el };
+    });
+    this._ctl = {
+      hass: (h) => rooms.forEach((x) => { if (x.el._dial) x.el._dial.hass = h; }),
+      update: () => {
+        const away = (this._st(d.away_entity) || {}).state === "on";
+        const dem = (this._st(d.demand_entity) || {}).state === "on";
+        const boiler = (this._st(d.boiler) || {}).state;
+        const np = (this._pending || []).length;
+        top.innerHTML = (np ? `<div class="card" style="border-color:var(--primary-color)"><div class="row"><span>${np} new thermostat room${np > 1 ? "s" : ""} found</span><button class="bt on" data-act="tab" data-t="settings">Review</button></div></div>` : "") + (away ? `<div class="banner">✈ <b>Away mode is on.</b> Thermostats are held at the frost temperature (${d.frost} °C) and the boiler only runs for frost protection. Controls are locked until Away mode is switched off.</div>` : "") +
+          `<div class="card"><h2>Boiler</h2><div class="row"><span>Away mode (frost protection only)</span><button class="sw ${away ? "on" : ""}" data-act="flag" data-e="${d.away_entity}"></button></div>` +
+          `<div class="row"><span>Boiler heating call</span><span>${boiler === "on" ? DOT.o + " On" : DOT.w + " Off"}</span></div>` +
+          `<div class="row"><span>Heat demand</span><span>${dem ? DOT.o + " Yes" : DOT.w + " No"}</span></div></div>`;
+        rooms.forEach((x) => {
+          x.el.classList.toggle("locked", away);
+          const en = (this._st(x.r.enabled_entity) || {}).state === "on";
+          const b = x.el.querySelector(".en"); b.classList.toggle("on", en);
+          const oth = x.el.querySelector(".others");
+          oth.innerHTML = x.r.climates.slice(1).map((c) => { const st = this._st(c), a = st ? st.attributes : {}; return st ? `${esc(a.friendly_name || c)}: ${a.current_temperature ?? "–"} °C → ${a.temperature ?? "–"} °C` : ""; }).join("<br>") + (x.r.sensor && this._ok(x.r.sensor) ? `<br>Room sensor: ${this._st(x.r.sensor).state} °C` : "");
+        });
+      },
+    };
+    this._ctl.hass(this._hass); this._ctl.update();
+  }
+
+  /* ---------- Schedules ---------- */
+  _schedules(v) {
+    const d = this._data, e = this._edit, r = d.rooms.find((x) => x.key === e.room);
+    const en = (this._st(r.enabled_entity) || {}).state === "on", ha = (this._st(r.ha_entity) || {}).state === "on";
+    const sp = this._ok(r.setpoint_entity);
+    let h = `<div class="chips">${d.rooms.map((x) => `<button class="chip ${x.key === e.room ? "on" : ""}" data-act="room" data-k="${x.key}">${esc(x.name)}</button>`).join("")}</div>`;
+    h += `<div class="card"><div class="row"><span><b>${esc(r.name)}</b><div class="sub">${ha ? "Following this schedule" : "Schedule not active: the thermostat follows its own programme"}${sp ? ` · now ${sp.state} °C` : ""}</div></span><span style="display:flex;gap:16px;align-items:center"><span class="sub">Enabled</span><button class="sw ${en ? "on" : ""}" data-act="flag" data-e="${r.enabled_entity}"></button><span class="sub">Use this schedule</span><button class="sw ${ha ? "on" : ""}" data-act="flag" data-e="${r.ha_entity}"></button></span></div></div>`;
+    h += `<div class="card"><div class="week">`;
+    DAYS.forEach((day) => {
+      h += `<div>${DN[day]}</div><div class="bar ${e.day === day ? "sel" : ""}" data-act="day" data-d="${day}">${segments(e.steps, day).map((s) => `<div class="seg" style="left:${(s.from / 14.4).toFixed(2)}%;width:${((s.to - s.from) / 14.4).toFixed(2)}%;background:hsl(${hue(s.temp)},60%,38%)">${s.to - s.from > 80 ? s.temp : ""}</div>`).join("")}</div>`;
+    });
+    h += `<div class="axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></div></div>`;
+    const steps = (e.steps[e.day] || []).slice().sort((a, b) => mins(a.start) - mins(b.start));
+    h += `<div class="card"><h2>${DN[e.day]} steps</h2><div class="sub" style="margin-bottom:6px">Each step runs until the next one starts. A day with no steps carries on from the previous day.</div>`;
+    h += steps.map((s, i) => `<div class="row"><span>From <input type="time" data-act="stime" data-i="${i}" value="${s.start}"> set to <input type="number" data-act="stemp" data-i="${i}" step="0.5" min="4" max="30" value="${s.temp}"> °C</span><button class="bt" data-act="sdel" data-i="${i}">Delete</button></div>`).join("") || `<div class="sub">No steps for this day.</div>`;
+    h += `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="bt" data-act="sadd">Add step</button><button class="bt" data-act="copy" data-to="weekdays">Copy to weekdays</button><button class="bt" data-act="copy" data-to="weekend">Copy to weekend</button><button class="bt" data-act="copy" data-to="all">Copy to all days</button><span style="flex:1"></span>${e.dirty ? `<button class="bt" data-act="revert">Revert</button><button class="bt on" data-act="save">Save</button>` : `<span class="sub">Saved</span>`}</div></div>`;
+    const others = d.rooms.filter((x) => x.key !== e.room), sel = this._copySel || (this._copySel = new Set());
+    [...sel].forEach((k) => { if (!others.find((x) => x.key === k)) sel.delete(k); });
+    if (others.length) {
+      h += `<div class="card"><h2>Copy this schedule to other rooms</h2><div class="sub" style="margin-bottom:8px">Copies all seven days of <b>${esc(r.name)}</b>${e.dirty ? " as shown now, including your unsaved changes" : ""} to the rooms you tick. Their existing times are replaced.</div><div class="chips">${others.map((x) => `<button class="chip ${sel.has(x.key) ? "on" : ""}" data-act="cpsel" data-k="${x.key}">${esc(x.name)}</button>`).join("")}</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="bt" data-act="cpall">${sel.size === others.length ? "Untick all" : "Tick all"}</button><button class="bt on" data-act="cpgo" ${sel.size ? "" : "disabled"}>Copy to ${sel.size} room${sel.size === 1 ? "" : "s"}</button></div></div>`;
+    }
+    v.innerHTML = h;
+  }
+
+  /* ---------- Status ---------- */
+  _orphans() {
+    const ents = this._hass.entities || {}, devs = this._hass.devices || {};
+    const makers = new Set(), taken = new Set();
+    this._data.rooms.forEach((r) => {
+      this._roomDevices(r).forEach((d) => taken.add(d.id));
+      r.climates.forEach((c) => { const d = devs[(ents[c] || {}).device_id]; if (d && d.manufacturer) makers.add(d.manufacturer); });
+    });
+    const parents = new Set(Object.values(devs).map((d) => d.via_device_id).filter(Boolean));
+    const byArea = {};
+    Object.values(devs).forEach((d) => {
+      if (taken.has(d.id) || parents.has(d.id) || !d.area_id || !makers.has(d.manufacturer) || d.entry_type === "service") return;
+      (byArea[d.area_id] = byArea[d.area_id] || []).push(d);
+    });
+    return Object.entries(byArea).map(([a, list]) => ({ name: ((this._hass.areas || {})[a] || {}).name || a, climates: [], sensor: null, orphan: true, devices: list }));
+  }
+  _roomDevices(room) {
+    if (room.devices) return room.devices;
+    const ents = this._hass.entities || {}, devs = this._hass.devices || {};
+    const first = ents[room.climates[0]];
+    let area = first && first.area_id;
+    if (!area && first && first.device_id) area = (devs[first.device_id] || {}).area_id;
+    const ids = new Set(), own = new Set();
+    const makers = new Set();
+    room.climates.forEach((c) => { const e = ents[c]; if (e && e.device_id) { ids.add(e.device_id); own.add(e.device_id); const m = (devs[e.device_id] || {}).manufacturer; if (m) makers.add(m); } });
+    if (area) Object.values(devs).forEach((d) => { if (d.area_id === area && (!makers.size || makers.has(d.manufacturer))) ids.add(d.id); });
+    const parents = new Set(Object.values(devs).map((d) => d.via_device_id).filter(Boolean));
+    return [...ids].filter((id) => own.has(id) || !parents.has(id)).map((id) => devs[id]).filter(Boolean);
+  }
+  _info(room) {
+    const ents = Object.values(this._hass.entities || {});
+    return this._roomDevices(room).map((d) => {
+      const info = { id: d.id, name: d.name_by_user || d.name || "Device", label: d.model || d.name_by_user || d.name || "Device", battery: null, signal: null, humidity: null, temp: null, settings: [], identify: null };
+      ents.filter((e) => e.device_id === d.id && !e.hidden && !room.climates.includes(e.entity_id)).forEach((en) => {
+        const s = this._st(en.entity_id); if (!s) return;
+        if (s.state === "unavailable" && !/battery|signal|lqi|rssi/.test(en.entity_id)) return;
+        const dom = en.entity_id.split(".")[0], dc = s.attributes.device_class, nm = s.attributes.friendly_name || en.entity_id;
+        if (/identify/i.test(en.entity_id + nm) && (dom === "button" || dom === "switch")) { info.identify = en.entity_id; return; }
+        if (dom === "sensor") {
+          const better = (cur) => !cur || (!this._ok(cur) && this._ok(en.entity_id));
+          if (dc === "battery" && better(info.battery)) info.battery = en.entity_id;
+          else if ((dc === "signal_strength" || /lqi|rssi|signal/i.test(en.entity_id)) && better(info.signal)) info.signal = en.entity_id;
+          else if (dc === "humidity" && better(info.humidity)) info.humidity = en.entity_id;
+          else if (dc === "temperature" && better(info.temp)) info.temp = en.entity_id;
+        } else if (dom === "switch" || dom === "number" || dom === "select") info.settings.push(en.entity_id);
+      });
+      return info;
+    });
+  }
+  _cells(r) {
+    const infos = this._info(r), ents = this._hass.entities || {}, devs = this._hass.devices || {};
+    const num = (x) => (x === null || x === undefined || x === "" || isNaN(+x) ? null : +x);
+    const lbl = (c) => { const d = devs[(ents[c] || {}).device_id]; return d ? d.model || d.name : c; };
+    const th = r.climates.map((c) => ({ id: c, st: this._st(c), label: lbl(c) })).filter((x) => x.st);
+    const row = {};
+    const per = (fn) => th.map((x) => { const v = fn(x.st.attributes, x.st); return v ? [...v, x.label] : null; }).filter(Boolean);
+    const rs = this._ok(r.sensor);
+    const cur = per((a) => { const c = num(a.current_temperature), t = num(a.temperature); return c === null ? null : [t !== null && c < t - 0.5 ? "b" : "g", c + " °C"]; });
+    const vt = r.orphan ? infos.map((i) => [this._ok(i.temp), i]).filter((x) => x[0] && num(x[0].state) !== null).map((x) => ["g", x[0].state + " °C", x[1].label]) : [];
+    row["Current temp"] = vt.concat(rs && num(rs.state) !== null ? [["g", rs.state + " °C", "Room sensor"]] : []).concat(cur);
+    row["Target"] = per((a) => (num(a.temperature) === null ? null : [null, a.temperature + " °C"]));
+    row["Mode"] = per((a, s) => (s.state === "unavailable" ? null : [s.state === "heat" ? "o" : s.state === "off" ? "w" : "g", cap(s.state)]));
+    row["Action"] = per((a) => (a.hvac_action ? [a.hvac_action === "heating" ? "o" : "w", cap(a.hvac_action)] : null));
+    const hum = per((a) => (num(a.current_humidity) === null ? null : [null, Math.round(a.current_humidity) + "%"]));
+    infos.forEach((i) => { const s = this._ok(i.humidity); if (s && num(s.state) !== null) hum.push([null, Math.round(s.state) + "%", i.label]); });
+    row["Humidity"] = hum.slice(0, 1).map((x) => [x[0], x[1], null]);
+    const bat = per((a) => (num(a.battery_level) === null ? null : [num(a.battery_level) >= 50 ? "g" : num(a.battery_level) >= 20 ? "a" : "r", Math.round(a.battery_level) + "%"]));
+    const sig = [];
+    infos.forEach((i) => {
+      const b = this._ok(i.battery); if (b && num(b.state) !== null) { const n = num(b.state); bat.push([n >= 50 ? "g" : n >= 20 ? "a" : "r", Math.round(n) + "%", i.label]); }
+      const g = this._ok(i.signal);
+      if (g) { const n = num(g.state); sig.push(n !== null ? [n >= 150 ? "g" : n >= 80 ? "a" : "r", (n >= 150 ? "Good" : n >= 80 ? "Medium" : "Poor") + " (" + Math.round(n) + ")", i.label] : [/good|verygood/i.test(g.state) ? "g" : /medium/i.test(g.state) ? "a" : "r", g.state, i.label]); }
+    });
+    row["Battery"] = bat; row["Signal"] = sig;
+    return { row, infos };
+  }
+  _status(v) {
+    const d = this._data, cols = this._floorGroups(d.rooms).flatMap((g) => g.rooms).concat(this._orphans()).map((r) => ({ r, floor: r.orphan ? null : this._floorOf(r), ...this._cells(r) }));
+    const labels = ["Current temp", "Target", "Mode", "Action", "Humidity", "Battery", "Signal"];
+    const fmt = (items) => items.map((x) => (x[0] ? DOT[x[0]] + " " : "") + (items.length > 1 && x[2] ? `<span class="sub">${esc(x[2])}</span> ` : "") + esc(x[1])).join("<br>");
+    let h = `<div class="card scroll"><table><tr><th></th>${cols.map((c, i) => `<th><button data-act="pop" data-i="${i}">${esc(c.r.name)}</button>${c.r.orphan ? '<div class="sub">view only</div>' : (c.floor ? `<div class="sub">${esc(c.floor.name)}</div>` : "")}</th>`).join("")}</tr>`;
+    labels.forEach((l) => { h += `<tr><td>${l}</td>${cols.map((c) => { const x = c.row[l]; return x && x.length ? `<td>${fmt(x)}</td>` : `<td class="na">N/A</td>`; }).join("")}</tr>`; });
+    h += `</table><div class="sub" style="margin-top:6px">Click a room name to change its devices' settings. Values a device does not report show N/A. Rooms with several devices list each one.</div></div>`;
+    if (this._pop !== null && cols[this._pop]) {
+      const c = cols[this._pop];
+      h += `<div class="ov" data-act="ovl"><div class="pn"><div class="hdr"><h2>${esc(c.r.name)}</h2><button class="bt" data-act="close">Close</button></div>`;
+      let any = false;
+      c.infos.forEach((i) => {
+        if (!i.settings.length && !i.identify) return;
+        any = true; h += `<h3>${esc(i.name)}</h3>`;
+        i.settings.forEach((id) => {
+          const s = this._st(id); if (!s) return;
+          let fn = s.attributes.friendly_name || id; if (fn.toLowerCase().startsWith(i.name.toLowerCase())) fn = fn.slice(i.name.length).trim() || fn;
+          const nm = esc(fn), dom = id.split(".")[0];
+          if (dom === "switch") h += `<div class="row"><span>${nm}</span><button class="sw ${s.state === "on" ? "on" : ""}" data-act="flag" data-e="${id}"></button></div>`;
+          else if (dom === "number") h += `<div class="row"><span>${nm}</span><input type="number" data-act="num" data-e="${id}" step="${s.attributes.step || 0.5}" min="${s.attributes.min ?? ""}" max="${s.attributes.max ?? ""}" value="${s.state}"></div>`;
+          else h += `<div class="row"><span>${nm}</span><select data-act="sel" data-e="${id}">${(s.attributes.options || []).map((o) => `<option ${o === s.state ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></div>`;
+        });
+        if (i.identify) { const on = (this._st(i.identify) || {}).state === "on"; h += `<div style="margin-top:8px"><button class="bt" data-act="ident" data-e="${i.identify}">${on ? "Stop identifying" : "Identify (flash this device)"}</button></div>`; }
+      });
+      if (!any) h += `<div class="sub" style="margin-top:8px">These devices have no adjustable settings in Home Assistant.</div>`;
+      h += `${c.r.orphan ? `<div class="sub" style="margin-top:10px">View only: Home Assistant offers no target temperature for ${c.infos.length > 1 ? "these devices" : "this device"}. If they belong to a room with a thermostat, give them that room's area in Home Assistant and they will appear there.</div>` : ""}<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">${c.r.climates.map((cl) => `<button class="bt" data-act="info" data-e="${cl}">Open ${c.r.climates.length > 1 ? esc(cl) : "thermostat details"}</button>`).join("")}</div></div></div>`;
+    }
+    v.innerHTML = h;
+  }
+
+  /* ---------- Settings ---------- */
+  _settings(v) {
+    const d = this._data;
+    v.innerHTML = `<div class="card"><h2>Boiler settings</h2>
+      <div class="row"><span>Boiler switch</span><span>${esc(d.boiler)}</span></div>
+      <div class="row"><span>Frost protection temperature (Away mode)</span><span>${d.frost} °C</span></div>
+      <div class="row"><span>Minimum on-time<div class="sub">Once the boiler fires it stays on at least this long.</div></span><span>${d.min_on} min</span></div>
+      <div class="row"><span>Minimum off-time<div class="sub">After switching off it will not restart until this long has passed.</div></span><span>${d.min_off} min</span></div>
+      <div class="row"><span>Off delay<div class="sub">How long demand must be absent before the boiler starts to switch off.</div></span><span>${d.off_delay} min</span></div>
+      <div style="margin-top:12px"><button class="bt on" data-act="nav" data-p="/config/integrations/integration/climate_control">Change settings, add or remove rooms</button></div></div>
+      <div class="card"><div class="hdr"><h2>New thermostats</h2><button class="bt" data-act="rescan">Rescan</button></div>${this._pendingHtml()}</div>
+      ${this._orphanHtml()}
+      <div class="card"><h2>Rooms</h2>${d.rooms.map((r) => `<div class="row"><span>${esc(r.name)}</span><span class="sub">${esc(r.climate)}</span></div>`).join("") || '<div class="sub">No rooms yet.</div>'}</div>`;
+  }
+
+  _pendingHtml() {
+    const p = this._pending || [];
+    if (!p.length) return `<div class="sub">No new thermostats found. Every thermostat in Home Assistant is already in a room. Add a new thermostat to Home Assistant first, then press Rescan.</div>`;
+    return `<div class="sub" style="margin-bottom:8px">These thermostats are not in a room yet. Thermostats in the same Home Assistant area share a room. Rename a room if you like, then add it.</div>` +
+      p.map((g, i) => `<div class="row"><span><input data-act="pname" data-i="${i}" value="${esc(g.name)}" style="width:200px"><div class="sub">${g.climates.map(esc).join(", ")}</div></span><button class="bt on" data-act="addroom" data-i="${i}">Add room</button></div>`).join("") +
+      (p.length > 1 ? `<div style="margin-top:10px"><button class="bt on" data-act="addall">Add all ${p.length} rooms</button></div>` : "");
+  }
+
+  _orphanHtml() {
+    const o = this._orphans();
+    if (!o.length) return "";
+    return `<div class="card"><h2>Devices without a thermostat</h2><div class="sub" style="margin-bottom:6px">These are in a Home Assistant area but have no thermostat to control, so they appear on the Status tab as view only.</div>${o.map((g) => `<div class="row"><span>${esc(g.name)}</span><span class="sub">${g.devices.map((d) => esc(d.name_by_user || d.name)).join(", ")}</span></div>`).join("")}</div>`;
+  }
+
+  /* ---------- events ---------- */
+  async _toggle(id) { const s = this._st(id); if (!s) return; await this._hass.callService(id.split(".")[0], s.state === "on" ? "turn_off" : "turn_on", { entity_id: id }); }
+  async _click(e) {
+    if (e.target.classList && e.target.classList.contains("ov")) { this._pop = null; this._view(); return; }
+    const el = e.target.closest("[data-act]"); if (!el) return;
+    const a = el.dataset.act, ed = this._edit, day = () => (ed.steps[ed.day] = ed.steps[ed.day] || []);
+    if (a === "tab") { this.tab = el.dataset.t; this._pop = null; this._shell(); }
+    else if (a === "flag") { await this._toggle(el.dataset.e); setTimeout(() => this._view(), 500); }
+    else if (a === "room") { this._pick(el.dataset.k); this._view(); }
+    else if (a === "day") { ed.day = el.dataset.d; this._view(); }
+    else if (a === "sadd") { day().push({ start: "07:00", temp: 20 }); ed.dirty = true; this._view(); }
+    else if (a === "sdel") { const l = (ed.steps[ed.day] || []).slice().sort((x, y) => mins(x.start) - mins(y.start)); l.splice(+el.dataset.i, 1); ed.steps[ed.day] = l; ed.dirty = true; this._view(); }
+    else if (a === "copy") { const to = { weekdays: DAYS.slice(0, 5), weekend: DAYS.slice(5), all: DAYS }[el.dataset.to]; to.forEach((x) => { if (x !== ed.day) ed.steps[x] = JSON.parse(JSON.stringify(ed.steps[ed.day] || [])); }); ed.dirty = true; this._view(); }
+    else if (a === "revert") { this._pick(ed.room); this._view(); }
+    else if (a === "save") {
+      try { await this._hass.callWS({ type: "climate_control/set_steps", room: ed.room, steps: ed.steps }); ed.dirty = false; await this._load(); }
+      catch (err) { alert("Could not save: " + (err.message || err)); }
+    }
+    else if (a === "pop") { this._pop = +el.dataset.i; this._view(); }
+    else if (a === "close") { this._pop = null; this._view(); }
+    else if (a === "ident") { const id = el.dataset.e, s = this._st(id), btn = id.startsWith("button."); await this._hass.callService(btn ? "button" : "switch", btn ? "press" : s.state === "on" ? "turn_off" : "turn_on", { entity_id: id }); setTimeout(() => this._view(), 600); }
+    else if (a === "info") { this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: el.dataset.e }, bubbles: true, composed: true })); }
+    else if (a === "cpsel") { const sel = this._copySel || (this._copySel = new Set()); sel.has(el.dataset.k) ? sel.delete(el.dataset.k) : sel.add(el.dataset.k); this._view(); }
+    else if (a === "cpall") { const others = this._data.rooms.filter((x) => x.key !== ed.room), sel = this._copySel || (this._copySel = new Set()); if (sel.size === others.length) sel.clear(); else others.forEach((x) => sel.add(x.key)); this._view(); }
+    else if (a === "cpgo") {
+      const targets = this._data.rooms.filter((x) => this._copySel && this._copySel.has(x.key));
+      const hasTimes = targets.filter((x) => DAYS.some((dd) => (x.steps[dd] || []).length));
+      if (hasTimes.length && !confirm("Replace the existing schedule of " + hasTimes.map((x) => x.name).join(", ") + "?")) return;
+      try {
+        for (const t of targets) await this._hass.callWS({ type: "climate_control/set_steps", room: t.key, steps: ed.steps });
+        this._copySel.clear(); const keep = ed.dirty ? JSON.parse(JSON.stringify(ed.steps)) : null; await this._load(); if (keep) { this._edit.steps = keep; this._edit.dirty = true; } this._view();
+      } catch (err) { alert("Could not copy: " + (err.message || err)); }
+    }
+    else if (a === "rescan") { await this._load(); this._view(); }
+    else if (a === "addroom" || a === "addall") {
+      const names = [...this.shadowRoot.querySelectorAll('[data-act="pname"]')].map((i) => i.value);
+      const pick = a === "addall" ? this._pending.map((g, i) => ({ name: names[i] || g.name, climates: g.climates })) : [{ name: names[+el.dataset.i] || this._pending[+el.dataset.i].name, climates: this._pending[+el.dataset.i].climates }];
+      try { await this._hass.callWS({ type: "climate_control/add_rooms", rooms: pick }); this._shell(); setTimeout(() => this._load(), 4000); }
+      catch (err) { alert("Could not add: " + (err.message || err)); }
+    }
+    else if (a === "nav") { history.pushState(null, "", el.dataset.p); window.dispatchEvent(new CustomEvent("location-changed")); }
+  }
+  _change(e) {
+    const el = e.target, a = el.dataset.act, ed = this._edit;
+    if (a === "num") { const n = parseFloat(el.value); if (!isNaN(n)) this._hass.callService("number", "set_value", { entity_id: el.dataset.e, value: n }); }
+    else if (a === "sel") this._hass.callService("select", "select_option", { entity_id: el.dataset.e, option: el.value });
+    else if (a === "stime" || a === "stemp") {
+      const l = (ed.steps[ed.day] || []).slice().sort((x, y) => mins(x.start) - mins(y.start)), s = l[+el.dataset.i]; if (!s) return;
+      if (a === "stime") s.start = el.value || s.start; else { const n = parseFloat(el.value); if (!isNaN(n)) s.temp = n; }
+      ed.steps[ed.day] = l; ed.dirty = true; this._view();
+    }
+  }
+}
+if (!customElements.get("climate-control-panel")) customElements.define("climate-control-panel", ClimateControlPanel);

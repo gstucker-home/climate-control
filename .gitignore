@@ -1,0 +1,15 @@
+# Large VM images
+*.vhdx
+*.vmdk
+*.vmdk.zip
+# Secrets and personal backups: never commit
+home_assistant_backup_emergency_kit_*.txt
+snapshots/
+backup/snapshots/
+Backup/
+*.token
+.env
+# Build output
+__pycache__/
+*.pyc
+climate_control.zip

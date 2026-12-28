@@ -1,0 +1,110 @@
+"""Websocket API used by the dashboard cards."""
+from __future__ import annotations
+
+import voluptuous as vol
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
+
+from .const import CONF_CLIMATES, CONF_ROOM_NAME, CONF_ROOMS, DOMAIN
+from .helpers import pending_rooms, unique_name, used_climates
+from homeassistant.util import slugify
+from .schedule import DAYS
+
+
+def _manager(hass):
+    entries = hass.data.get(DOMAIN, {})
+    return next(iter(entries.values()), None)
+
+
+@callback
+def async_register(hass: HomeAssistant) -> None:
+    websocket_api.async_register_command(hass, ws_get)
+    websocket_api.async_register_command(hass, ws_set_steps)
+    websocket_api.async_register_command(hass, ws_pending)
+    websocket_api.async_register_command(hass, ws_add_rooms)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "climate_control/get"})
+@callback
+def ws_get(hass, connection, msg):
+    m = _manager(hass)
+    if m is None:
+        connection.send_error(msg["id"], "not_loaded", "Climate Control is not set up")
+        return
+    reg, eid = er.async_get(hass), m.entry.entry_id
+
+    def ent(domain, uid):
+        return reg.async_get_entity_id(domain, DOMAIN, f"{eid}_{uid}")
+
+    connection.send_result(msg["id"], {
+        "away": m.data["away"],
+        "away_entity": ent("switch", "away"),
+        "demand_entity": ent("binary_sensor", "demand"),
+        "frost": m.frost,
+        "boiler": m.boiler,
+        "min_on": m.opts.get("min_on_minutes"),
+        "min_off": m.opts.get("min_off_minutes"),
+        "off_delay": m.opts.get("off_delay_minutes"),
+        "entry_id": eid,
+        "days": DAYS,
+        "rooms": [{
+            "key": k, "name": r["name"], "climate": r["climate"], "climates": r["climates"], "sensor": r["sensor"], "steps": m.room_state(k)["steps"],
+            "enabled_entity": ent("switch", f"{k}_enabled"),
+            "ha_entity": ent("switch", f"{k}_ha"),
+            "setpoint_entity": ent("sensor", f"{k}_setpoint"),
+        } for k, r in m.rooms.items()],
+    })
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "climate_control/set_steps", vol.Required("room"): str, vol.Required("steps"): dict})
+@websocket_api.async_response
+async def ws_set_steps(hass, connection, msg):
+    m = _manager(hass)
+    if m is None or msg["room"] not in m.rooms:
+        connection.send_error(msg["id"], "not_found", "Unknown room")
+        return
+    try:
+        await m.set_steps(msg["room"], msg["steps"])
+    except (ValueError, KeyError, TypeError) as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "climate_control/pending"})
+@callback
+def ws_pending(hass, connection, msg):
+    m = _manager(hass)
+    if m is None:
+        connection.send_error(msg["id"], "not_loaded", "Climate Control is not set up")
+        return
+    connection.send_result(msg["id"], pending_rooms(hass, m.entry.options))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "climate_control/add_rooms", vol.Required("rooms"): [{vol.Required("name"): str, vol.Required("climates"): [str]}]})
+@callback
+def ws_add_rooms(hass, connection, msg):
+    m = _manager(hass)
+    if m is None:
+        connection.send_error(msg["id"], "not_loaded", "Climate Control is not set up")
+        return
+    options = dict(m.entry.options)
+    rooms = list(options.get(CONF_ROOMS, []))
+    taken = {slugify(r[CONF_ROOM_NAME]) for r in rooms}
+    used = set(used_climates(options))
+    added = []
+    for r in msg["rooms"]:
+        climates = [c for c in r["climates"] if c not in used and c.startswith("climate.")]
+        if not climates:
+            continue
+        name = unique_name(r["name"].strip() or climates[0], taken)
+        taken.add(slugify(name))
+        used.update(climates)
+        rooms.append({CONF_ROOM_NAME: name, CONF_CLIMATES: climates})
+        added.append(name)
+    if added:
+        hass.config_entries.async_update_entry(m.entry, options={**options, CONF_ROOMS: rooms})
+    connection.send_result(msg["id"], {"added": added})

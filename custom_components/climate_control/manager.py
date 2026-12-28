@@ -1,0 +1,322 @@
+"""Runtime logic: room schedules, boiler call, away mode and guards."""
+from __future__ import annotations
+
+import asyncio
+import logging
+from functools import partial
+from datetime import timedelta
+
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import async_call_later, async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util, slugify
+
+from .const import *
+from .schedule import DAYS, active_temp, clean_steps
+
+_LOGGER = logging.getLogger(__name__)
+BAD = (STATE_UNAVAILABLE, STATE_UNKNOWN, None)
+
+
+class Manager:
+    def __init__(self, hass: HomeAssistant, entry) -> None:
+        self.hass, self.entry = hass, entry
+        self._store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
+        self.data: dict = {"away": False, "rooms": {}, "pre_away": {}}
+        self._boiler_task: asyncio.Task | None = None
+        self._guards: dict[str, callable] = {}
+        self._unsubs: list = []
+
+    # ---- configuration -------------------------------------------------
+    @property
+    def opts(self):
+        return self.entry.options
+
+    @property
+    def rooms(self) -> dict[str, dict]:
+        out = {}
+        for r in self.opts.get(CONF_ROOMS, []):
+            climates = list(r.get(CONF_CLIMATES) or ([r[CONF_CLIMATE]] if r.get(CONF_CLIMATE) else []))
+            out[slugify(r[CONF_ROOM_NAME])] = {"name": r[CONF_ROOM_NAME], "climates": climates, "climate": climates[0] if climates else None, "sensor": r.get(CONF_SENSOR)}
+        return out
+
+    @property
+    def all_climates(self) -> list[str]:
+        return [c for r in self.rooms.values() for c in r["climates"]]
+
+    @property
+    def frost(self) -> float:
+        return float(self.opts.get(CONF_FROST, 7.0))
+
+    @property
+    def boiler(self) -> str:
+        return self.opts[CONF_BOILER]
+
+    def room_state(self, key: str) -> dict:
+        return self.data["rooms"].setdefault(key, {"enabled": True, "ha": False, "steps": clean_steps({})})
+
+    # ---- lifecycle -----------------------------------------------------
+    async def async_start(self) -> None:
+        saved = await self._store.async_load()
+        if saved:
+            self.data.update(saved)
+        for key in self.rooms:
+            self.room_state(key)
+        climates = self.all_climates
+        if climates:
+            self._unsubs.append(async_track_state_change_event(self.hass, climates, self._climate_changed))
+        sensors = [r["sensor"] for r in self.rooms.values() if r["sensor"]]
+        if sensors:
+            self._unsubs.append(async_track_state_change_event(self.hass, sensors, self._sensor_changed))
+        self._ticks = 0
+        self._unsubs.append(async_track_time_interval(self.hass, self._tick, timedelta(minutes=1)))
+        self.evaluate_boiler()
+
+    async def async_stop(self) -> None:
+        for u in self._unsubs:
+            u()
+        for c in self._guards.values():
+            c()
+        if self._boiler_task:
+            self._boiler_task.cancel()
+
+    def _save(self) -> None:
+        self._store.async_delay_save(lambda: self.data, 2)
+        async_dispatcher_send(self.hass, SIGNAL_UPDATE)
+
+    # ---- helpers -------------------------------------------------------
+    def scheduled_temp(self, key: str):
+        return active_temp(self.room_state(key)["steps"], dt_util.now())
+
+    async def _climate(self, service: str, entity: str, **data) -> None:
+        await self.hass.services.async_call("climate", service, {"entity_id": entity, **data}, blocking=True)
+
+    def _usable(self, entity: str):
+        st = self.hass.states.get(entity)
+        return None if st is None or st.state in BAD else st
+
+    # ---- room schedule -------------------------------------------------
+    async def apply_room(self, key: str, force: bool = False) -> None:
+        if self.data["away"] or key not in self.rooms:
+            return
+        rs = self.room_state(key)
+        for ent in self.rooms[key]["climates"]:
+            await self._apply_one(key, ent, rs, force)
+
+    async def _apply_one(self, key: str, ent: str, rs: dict, force: bool) -> None:
+        st = self._usable(ent)
+        if st is None:
+            return
+        modes = st.attributes.get("hvac_modes", [])
+        if not rs["enabled"]:
+            if force and st.state != "off" and "off" in modes:
+                await self._climate("set_hvac_mode", ent, hvac_mode="off")
+        elif rs["ha"]:
+            if "heat" in modes and st.state != "heat":
+                await self._climate("set_hvac_mode", ent, hvac_mode="heat")
+            temp = self.scheduled_temp(key)
+            if temp is not None and st.attributes.get("temperature") != temp:
+                await self._climate("set_temperature", ent, temperature=temp)
+        elif force:
+            mode = "auto" if "auto" in modes else "heat"
+            if st.state != mode and mode in modes:
+                await self._climate("set_hvac_mode", ent, hvac_mode=mode)
+
+    async def set_flag(self, key: str, flag: str, value: bool) -> None:
+        if self.data["away"] and flag == "enabled" and value:
+            return  # guard: cannot enable rooms in away mode
+        if self.data["away"] and flag == "ha":
+            self.room_state(key)[flag] = value
+            self._save()
+            return
+        self.room_state(key)[flag] = value
+        self._save()
+        await self.apply_room(key, force=True)
+        self.evaluate_boiler()
+
+    async def set_steps(self, key: str, steps: dict) -> None:
+        self.room_state(key)["steps"] = clean_steps(steps)
+        self._save()
+        await self.apply_room(key)
+
+    async def _tick(self, _now) -> None:
+        self._ticks += 1
+        await self._push_external(refresh=self._ticks % 10 == 0)
+        for key in self.rooms:
+            if self.room_state(key)["ha"]:
+                await self.apply_room(key)
+        async_dispatcher_send(self.hass, SIGNAL_UPDATE)
+        self.evaluate_boiler()
+
+    # ---- away mode -----------------------------------------------------
+    async def set_away(self, on: bool) -> None:
+        if on == self.data["away"]:
+            return
+        if on:
+            self.data["pre_away"] = {
+                "enabled": {k: self.room_state(k)["enabled"] for k in self.rooms},
+                "targets": {c: (self._usable(c) or _Dummy).attributes.get("temperature") for r in self.rooms.values() for c in r["climates"]},
+            }
+            self.data["away"] = True
+            for key, r in self.rooms.items():
+                self.room_state(key)["enabled"] = False
+                for c in r["climates"]:
+                    await self._hold_frost(c)
+        else:
+            self.data["away"] = False
+            pre = self.data.get("pre_away", {})
+            for key in self.rooms:
+                self.room_state(key)["enabled"] = pre.get("enabled", {}).get(key, True)
+            for key, r in self.rooms.items():
+                rs = self.room_state(key)
+                for c in r["climates"]:
+                    target = pre.get("targets", {}).get(c)
+                    if not rs["ha"] and rs["enabled"] and target is not None and self._usable(c):
+                        await self._climate("set_temperature", c, temperature=target)
+                await self.apply_room(key, force=True)
+        self._save()
+        self.evaluate_boiler()
+
+    def _frost_target(self, st) -> float:
+        return max(float(st.attributes.get("min_temp", 0) or 0), self.frost)
+
+    async def _hold_frost(self, entity: str) -> None:
+        st = self._usable(entity)
+        if st is None:
+            return
+        if st.state == "off" and "heat" in st.attributes.get("hvac_modes", []):
+            await self._climate("set_hvac_mode", entity, hvac_mode="heat")
+        await self._climate("set_temperature", entity, temperature=self._frost_target(st))
+
+    # ---- guards --------------------------------------------------------
+    @callback
+    def _climate_changed(self, event) -> None:
+        entity = event.data["entity_id"]
+        self.evaluate_boiler()
+        new, old = event.data.get("new_state"), event.data.get("old_state")
+        if not self.data["away"] or new is None or old is None:
+            return
+        if new.attributes.get("temperature") == old.attributes.get("temperature"):
+            return
+        if entity in self._guards:
+            self._guards.pop(entity)()
+        self._guards[entity] = async_call_later(self.hass, GUARD_SECONDS, partial(self._guard_due, entity))
+
+    async def _guard_due(self, entity: str, _now) -> None:
+        await self._guard(entity)
+
+    async def _guard(self, entity: str) -> None:
+        self._guards.pop(entity, None)
+        st = self._usable(entity)
+        if not self.data["away"] or st is None:
+            return
+        cur, want = st.attributes.get("temperature"), self._frost_target(st)
+        if isinstance(cur, (int, float)) and abs(cur - want) > 0.1:
+            await self._climate("set_temperature", entity, temperature=want)
+
+    # ---- room temperature source for valves -----------------------------
+    def _external_entities(self, climate: str):
+        reg = er.async_get(self.hass)
+        ent = reg.async_get(climate)
+        sw = num = None
+        if ent and ent.device_id:
+            for e in er.async_entries_for_device(reg, ent.device_id):
+                if e.domain == "switch" and e.entity_id.endswith("external_temperature_sensor"):
+                    sw = e.entity_id
+                elif e.domain == "number" and "external_temperature_sensor_value" in e.entity_id:
+                    num = e.entity_id
+        return sw, num
+
+    @callback
+    def _sensor_changed(self, _event) -> None:
+        self.hass.async_create_task(self._push_external())
+
+    async def _push_external(self, refresh: bool = False) -> None:
+        """Feed a room's temperature sensor to valves that accept an external reading."""
+        for r in self.rooms.values():
+            if not r["sensor"]:
+                continue
+            src = self._usable(r["sensor"])
+            try:
+                val = round(float(src.state), 1) if src else None
+            except ValueError:
+                val = None
+            for c in r["climates"]:
+                sw, num = self._external_entities(c)
+                if not sw or not num:
+                    continue
+                sw_state = self.hass.states.get(sw)
+                if val is None:
+                    if sw_state and sw_state.state == "on":
+                        await self.hass.services.async_call("switch", "turn_off", {"entity_id": sw})
+                    continue
+                if sw_state and sw_state.state == "off":
+                    await self.hass.services.async_call("switch", "turn_on", {"entity_id": sw})
+                cur = self._usable(num)
+                try:
+                    cur_v = float(cur.state) if cur else None
+                except ValueError:
+                    cur_v = None
+                if refresh or cur_v is None or abs(cur_v - val) > 0.05:
+                    await self.hass.services.async_call("number", "set_value", {"entity_id": num, "value": val})
+
+    # ---- boiler --------------------------------------------------------
+    def demand(self) -> bool:
+        boiler_on = (self.hass.states.get(self.boiler) or _Dummy).state == "on"
+        for c in self.all_climates:
+            st = self._usable(c)
+            if st is None:
+                continue
+            if self.data["away"]:
+                t = st.attributes.get("current_temperature")
+                if isinstance(t, (int, float)) and t < self.frost + (1 if boiler_on else 0):
+                    return True
+            elif st.attributes.get("hvac_action") == "heating":
+                return True
+        return False
+
+    @callback
+    def evaluate_boiler(self) -> None:
+        if self._boiler_task and not self._boiler_task.done():
+            self._boiler_task.cancel()
+        self._boiler_task = self.hass.async_create_task(self._boiler_run())
+
+    def _remaining(self, minutes_key: str) -> float:
+        st = self.hass.states.get(self.boiler)
+        if st is None:
+            return 0
+        age = (dt_util.utcnow() - st.last_changed).total_seconds()
+        return max(0.0, float(self.opts.get(minutes_key, 0)) * 60 - age)
+
+    async def _boiler_run(self) -> None:
+        try:
+            st = self.hass.states.get(self.boiler)
+            if st is None or st.state in BAD:
+                return
+            if self.demand():
+                if st.state != "off":
+                    return
+                await asyncio.sleep(self._remaining(CONF_MIN_OFF))
+                if self.demand():
+                    await self.hass.services.async_call("switch", "turn_on", {"entity_id": self.boiler})
+            else:
+                if st.state != "on":
+                    return
+                await asyncio.sleep(float(self.opts.get(CONF_OFF_DELAY, 0)) * 60)
+                if self.demand():
+                    return
+                await asyncio.sleep(self._remaining(CONF_MIN_ON))
+                if not self.demand():
+                    await self.hass.services.async_call("switch", "turn_off", {"entity_id": self.boiler})
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Boiler control failed")
+
+
+class _Dummy:
+    state = None
+    attributes: dict = {}
