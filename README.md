@@ -5,8 +5,7 @@ My Home Assistant projects (private repository).
 | Folder | What it is |
 |---|---|
 | `custom_components/climate_control/` | **Climate Control**: a room-by-room heating integration with a sidebar panel. See its README for install steps. |
-| `tools/` | Helper scripts: `ha_backup.py` (backs up automations, helpers and dashboards from a running Home Assistant) and Windows PowerShell scripts for the Hyper-V test VM. |
-| `docs/` | Setup notes. |
+| `tools/` | `ha_backup.py`: backs up automations, helpers and dashboards from a running Home Assistant. |
 
 ## Installing Climate Control
 
@@ -16,4 +15,4 @@ Copy `custom_components/climate_control/` into `config/custom_components/` on yo
 
 ## Not in the repository
 
-VM disk images, backup snapshots and any recovery keys or tokens are excluded by `.gitignore`.
+Backup snapshots and any recovery keys or tokens are excluded by `.gitignore`.
