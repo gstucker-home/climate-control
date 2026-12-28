@@ -6,7 +6,8 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
-from .const import CONF_CLIMATES, CONF_ROOM_NAME, CONF_ROOMS, DOMAIN
+from .const import *
+from .cost import parse_cop_table, parse_minutes
 from .helpers import pending_rooms, unique_name, used_climates
 from homeassistant.util import slugify
 from .schedule import DAYS
@@ -23,6 +24,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_set_steps)
     websocket_api.async_register_command(hass, ws_pending)
     websocket_api.async_register_command(hass, ws_add_rooms)
+    websocket_api.async_register_command(hass, ws_set_energy)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "climate_control/get"})
@@ -49,6 +51,7 @@ def ws_get(hass, connection, msg):
         "entry_id": eid,
         "ac_mode": m.ac_mode,
         "energy": m.energy() if m.ac_mode else None,
+        "energy_cfg": {k: {**DEFAULTS, **m.opts}.get(k) for k in ENERGY_KEYS} if m.ac_mode else None,
         "days": DAYS,
         "rooms": [{
             "key": k, "name": r["name"], "climate": r["climate"], "climates": r["climates"], "sensor": r["sensor"], "steps": m.room_state(k)["steps"],
@@ -110,3 +113,39 @@ def ws_add_rooms(hass, connection, msg):
     if added:
         hass.config_entries.async_update_entry(m.entry, options={**options, CONF_ROOMS: rooms})
     connection.send_result(msg["id"], {"added": added})
+
+
+ENERGY_KEYS = [CONF_GAS_PRICE, CONF_BOILER_EFF, CONF_RATE_DAY, CONF_RATE_NIGHT, CONF_NIGHT_START, CONF_NIGHT_END, CONF_COP_TABLE, CONF_BATTERY, CONF_BATTERY_RT, CONF_BATTERY_RESERVE]
+_PRICE = vol.All(vol.Coerce(float), vol.Range(min=0, max=200))
+_PCT = vol.All(vol.Coerce(float), vol.Range(min=0, max=100))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): "climate_control/set_energy",
+    vol.Optional(CONF_GAS_PRICE): _PRICE, vol.Optional(CONF_RATE_DAY): _PRICE, vol.Optional(CONF_RATE_NIGHT): _PRICE,
+    vol.Optional(CONF_BOILER_EFF): vol.All(vol.Coerce(float), vol.Range(min=30, max=100)),
+    vol.Optional(CONF_BATTERY_RT): vol.All(vol.Coerce(float), vol.Range(min=50, max=100)),
+    vol.Optional(CONF_BATTERY_RESERVE): _PCT,
+    vol.Optional(CONF_NIGHT_START): str, vol.Optional(CONF_NIGHT_END): str, vol.Optional(CONF_COP_TABLE): str, vol.Optional(CONF_BATTERY): bool,
+})
+@websocket_api.async_response
+async def ws_set_energy(hass, connection, msg):
+    m = _manager(hass)
+    if m is None or not m.ac_mode:
+        connection.send_error(msg["id"], "not_available", "Air conditioning is not enabled")
+        return
+    new = {k: msg[k] for k in ENERGY_KEYS if k in msg}
+    try:
+        if CONF_COP_TABLE in new:
+            parse_cop_table(new[CONF_COP_TABLE])
+        for k in (CONF_NIGHT_START, CONF_NIGHT_END):
+            if k in new:
+                parse_minutes(new[k])
+                if len(new[k].split(":")) == 2:
+                    new[k] += ":00"
+    except (ValueError, IndexError):
+        connection.send_error(msg["id"], "invalid", "Check the efficiency table (pairs like '7: 4.5, -7: 2.8') and the times (HH:MM).")
+        return
+    hass.config_entries.async_update_entry(m.entry, options={**m.entry.options, **new})
+    connection.send_result(msg["id"], {"saved": list(new)})

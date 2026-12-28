@@ -347,9 +347,10 @@ class ClimateControlPanel extends HTMLElement {
   _energyHtml() {
     const e = this._data.energy;
     if (!e) return "";
+    if (this._editEnergy) return this._energyForm();
     const p = (x) => (x === null || x === undefined ? "N/A" : x.toFixed(2) + " p/kWh");
     const band = { day: "day rate", night: "night rate", battery: "from the battery" }[e.band] || e.band;
-    return `<div class="card"><h2>Heating costs right now</h2>
+    return `<div class="card"><div class="hdr"><h2>Heating costs right now</h2><button class="bt" data-act="eedit">Edit prices</button></div>
       <div class="sub" style="margin-bottom:6px">Cost of each kWh of heat in the room. Gas is the gas price divided by the boiler efficiency. The air conditioner is the electricity price divided by its efficiency at the current outside temperature.</div>
       <div class="row"><span>Electricity price<div class="sub">${esc(band)}</div></span><span>${p(e.electric_price)}</span></div>
       <div class="row"><span>Gas heat</span><span>${p(e.gas_cost)}</span></div>
@@ -357,6 +358,22 @@ class ClimateControlPanel extends HTMLElement {
       <div class="row"><span><b>Cheapest</b></span><span><b>${e.cheapest === "ac" ? "Air conditioner" : "Gas"}</b></span></div>
       ${e.reason ? `<div class="sub" style="margin-top:8px">${esc(e.reason)} Gas is used until this is fixed.</div>` : ""}
       <div class="sub" style="margin-top:8px">This only shows the cheaper option. Nothing is switched yet.</div></div>`;
+  }
+
+  _energyForm() {
+    const c = this._data.energy_cfg || {}, n = (k, label, unit, step) => `<div class="row"><span>${label}</span><span><input data-f="${k}" type="number" step="${step}" value="${esc(String(c[k] ?? ""))}" style="width:90px"> ${unit}</span></div>`;
+    const t = (v) => esc(String(v || "").slice(0, 5));
+    return `<div class="card"><h2>Edit prices</h2>
+      <div class="sub" style="margin-bottom:6px">Prices are in pence per kWh. Saving reloads Climate Control for a few seconds.</div>
+      ${n("gas_price", "Gas price", "p/kWh", 0.01)}${n("boiler_efficiency", "Boiler efficiency", "%", 1)}${n("rate_day", "Electricity day rate", "p/kWh", 0.01)}${n("rate_night", "Electricity night rate", "p/kWh", 0.01)}
+      <div class="row"><span>Night rate starts</span><span><input data-f="night_start" type="time" value="${t(c.night_start)}"></span></div>
+      <div class="row"><span>Night rate ends</span><span><input data-f="night_end" type="time" value="${t(c.night_end)}"></span></div>
+      <div class="row"><span>I have a home battery</span><span><input data-f="battery_enabled" type="checkbox" ${c.battery_enabled ? "checked" : ""}></span></div>
+      ${n("battery_roundtrip", "Battery round-trip efficiency", "%", 1)}${n("battery_reserve", "Battery reserve", "%", 1)}
+      <div style="margin-top:10px">Air conditioner efficiency by outside temperature<div class="sub">Pairs of "outside °C: efficiency", for example 7: 4.5, 2: 3.8, -7: 2.8. Use your unit's datasheet. Below the coldest temperature listed, gas is used.</div>
+        <textarea data-f="cop_table" rows="3" style="width:100%;box-sizing:border-box;margin-top:6px;font:inherit;padding:6px;border-radius:6px;border:1px solid var(--divider-color);background:var(--secondary-background-color);color:var(--primary-text-color)">${esc(c.cop_table || "")}</textarea></div>
+      <div class="sub" style="margin-top:8px">The outside temperature sensor and battery charge sensor are set under the gear icon, Energy prices and air conditioning.</div>
+      <div style="display:flex;gap:8px;margin-top:12px"><button class="bt on" data-act="esave">Save</button><button class="bt" data-act="ecancel">Cancel</button></div></div>`;
   }
 
   _pendingHtml() {
@@ -412,6 +429,15 @@ class ClimateControlPanel extends HTMLElement {
       const pick = a === "addall" ? this._pending.map((g, i) => ({ name: names[i] || g.name, climates: g.climates })) : [{ name: names[+el.dataset.i] || this._pending[+el.dataset.i].name, climates: this._pending[+el.dataset.i].climates }];
       try { await this._hass.callWS({ type: "climate_control/add_rooms", rooms: pick }); this._shell(); setTimeout(() => this._load(), 4000); }
       catch (err) { alert("Could not add: " + (err.message || err)); }
+    }
+    else if (a === "eedit") { this._editEnergy = true; this._view(); }
+    else if (a === "ecancel") { this._editEnergy = false; this._view(); }
+    else if (a === "esave") {
+      const msg = { type: "climate_control/set_energy" };
+      this.shadowRoot.querySelectorAll("[data-f]").forEach((i) => { msg[i.dataset.f] = i.type === "checkbox" ? i.checked : i.type === "number" ? parseFloat(i.value) : i.value; });
+      Object.keys(msg).forEach((k) => { if (typeof msg[k] === "number" && isNaN(msg[k])) delete msg[k]; });
+      try { await this._hass.callWS(msg); this._editEnergy = false; this._view(); setTimeout(async () => { await this._load(); this._view(); }, 4500); }
+      catch (err) { alert("Could not save: " + (err.message || err.code || err)); }
     }
     else if (a === "nav") { history.pushState(null, "", el.dataset.p); window.dispatchEvent(new CustomEvent("location-changed")); }
   }
