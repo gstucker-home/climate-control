@@ -159,6 +159,7 @@ class Manager:
             c()
         if self._boiler_task:
             self._boiler_task.cancel()
+        await self._store.async_save(self.data)  # a reload right after an edit must not lose the pending save
 
     def _save(self) -> None:
         self._store.async_delay_save(lambda: self.data, 2)
