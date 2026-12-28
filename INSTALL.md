@@ -38,7 +38,23 @@ If you have more than one level, add floors. Without floors the rooms still work
 
 ---
 
-## Part 2: Install Climate Control from GitHub
+## Part 2: Get a boiler switch ready
+
+Climate Control needs one switch to turn your boiler on and off. This is your **boiler controller**, such as a Shelly relay wired to the boiler's heating-call input.
+
+**If you already have that switch in Home Assistant, skip to Part 3.**
+
+**No boiler switch yet?** If you have not wired in a real relay, or you want to try the system first, make a pretend switch that does nothing physical:
+
+1. Go to **Settings, Devices & services, Helpers**.
+2. Click **Create helper**, then **Template**, then **Switch**.
+3. Name it `Boiler (simulated)` and click **Submit**.
+
+You can then choose it as the boiler switch in Part 4. To change to a real switch later, click the **gear icon** on the Climate Control entry (Settings, Devices & services, Climate Control) and choose **Boiler settings**.
+
+---
+
+## Part 3: Install Climate Control from GitHub
 
 Home Assistant has an app store called the **Marketplace** (also known as HACS). You add this project to it once.
 
@@ -56,7 +72,7 @@ Home Assistant has an app store called the **Marketplace** (also known as HACS).
 
 ---
 
-## Part 3: Set up Climate Control
+## Part 4: Set up Climate Control
 
 1. Go to **Settings, Devices & services**, click **Add integration**, search for **Climate Control** and pick it.
 2. A form asks for the following:
@@ -66,19 +82,9 @@ Home Assistant has an app store called the **Marketplace** (also known as HACS).
 3. Click **Submit**.
 4. A box may ask you to **name and assign** the "Climate Control" device. This is only Climate Control's own entry in Home Assistant, so click **Skip and finish**.
 
-### No boiler switch yet? Use a simulated one
-
-If you have not wired in a real boiler relay, or you want to try the system first, make a pretend switch. It does nothing physical.
-
-1. Go to **Settings, Devices & services, Helpers**.
-2. Click **Create helper**, then **Template**, then **Switch**.
-3. Name it `Boiler (simulated)` and click **Submit**.
-
-You can now choose `Boiler (simulated)` as the boiler switch. To change it to a real switch later, open Climate Control, click the **gear icon** and choose **Boiler settings**.
-
 ---
 
-## Part 4: Add your rooms
+## Part 5: Add your rooms
 
 1. Go to **Settings, Devices & services**, then **Climate Control**.
 2. Click the **gear icon** on the Climate Control entry. (There is no button called "Configure".)
@@ -88,7 +94,7 @@ You can now choose `Boiler (simulated)` as the boiler switch. To change it to a 
 
 ---
 
-## Part 5: Use it
+## Part 6: Use it
 
 Open **Climate Control** in the sidebar. It has four tabs:
 
