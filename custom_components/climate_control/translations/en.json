@@ -69,20 +69,28 @@
       },
       "ac": {
         "title": "Air conditioning",
-        "description": "Your air conditioners and how efficient they are. Used with the prices and battery to decide when an air conditioner is cheaper than gas.",
+        "description": "Which air conditioners you have, where to read the outside temperature, and how long to wait between switching. Each air conditioner's own efficiency (COP) is asked for next.",
         "data": {
           "ac_units": "Air conditioner units (all of them, any rooms)",
           "outside_sensor": "Outside temperature (a temperature sensor or a weather entity)",
-          "cop_table": "Air conditioner efficiency by outside temperature",
-          "ac_draw_w": "Typical electrical draw of one running air conditioner (W)",
           "swap_minutes": "Minimum minutes between switching heating method"
         },
         "data_description": {
           "ac_units": "All your air conditioners, from any rooms. They are kept separate from the radiator thermostats and never switch the boiler on.",
           "outside_sensor": "A sensor or weather entity giving the outside temperature. The air conditioners' efficiency depends on it. A weather service works, or the air conditioner's own outdoor temperature.",
-          "cop_table": "How efficiently your air conditioner heats at different outside temperatures, from its datasheet, as pairs of 'outside °C: efficiency' (for example 7: 4.5, 2: 3.8, -7: 2.8). An efficiency of 4.5 means 1 kWh of electricity gives 4.5 kWh of heat. Colder than the lowest temperature listed, gas is used.",
-          "ac_draw_w": "How much electricity one air conditioner draws while running, in watts. Used to work out whether the battery can supply it. Replaced by the real measured figure once an air conditioner has a power sensor and has run.",
           "swap_minutes": "After switching between gas and the air conditioner, wait at least this many minutes before switching back, so it does not flip back and forth."
+        }
+      },
+      "ac_unit_details": {
+        "title": "{unit}",
+        "description": "The efficiency and electrical draw of this air conditioner. Different sizes, makes and models differ, so each unit has its own.",
+        "data": {
+          "cop_table": "Heating COP (coefficient of performance) by outside temperature",
+          "ac_draw_w": "Typical electrical draw when heating (W)"
+        },
+        "data_description": {
+          "cop_table": "How efficiently this air conditioner heats at different outside temperatures: its COP (coefficient of performance), the kWh of heat it delivers for each kWh of electricity. Enter pairs of 'outside °C: COP', from the unit's datasheet or heating performance table (for example 7: 4.5, 2: 3.8, -7: 2.8). Do not use the seasonal SCOP figure, which is one average number. Colder than the lowest temperature listed, gas is used.",
+          "ac_draw_w": "How much electricity this air conditioner draws while heating, in watts. Used to work out whether the battery can supply it. Replaced by the real measured figure once the unit has a power sensor and has run."
         }
       }
     },
@@ -105,7 +113,8 @@
           "settings": "Boiler settings",
           "energy": "Electricity and gas prices",
           "battery": "Home battery",
-          "ac": "Air conditioning"
+          "ac": "Air conditioning",
+          "ac_unit": "Air conditioner details (COP and draw)"
         }
       },
       "settings": {
@@ -241,20 +250,38 @@
       },
       "ac": {
         "title": "Air conditioning",
-        "description": "Your air conditioners and how efficient they are. Used with the prices and battery to decide when an air conditioner is cheaper than gas.",
+        "description": "Which air conditioners you have, where to read the outside temperature, and how long to wait between switching. Each air conditioner's own efficiency (COP) is asked for next.",
         "data": {
           "ac_units": "Air conditioner units (all of them, any rooms)",
           "outside_sensor": "Outside temperature (a temperature sensor or a weather entity)",
-          "cop_table": "Air conditioner efficiency by outside temperature",
-          "ac_draw_w": "Typical electrical draw of one running air conditioner (W)",
           "swap_minutes": "Minimum minutes between switching heating method"
         },
         "data_description": {
           "ac_units": "All your air conditioners, from any rooms. They are kept separate from the radiator thermostats and never switch the boiler on.",
           "outside_sensor": "A sensor or weather entity giving the outside temperature. The air conditioners' efficiency depends on it. A weather service works, or the air conditioner's own outdoor temperature.",
-          "cop_table": "How efficiently your air conditioner heats at different outside temperatures, from its datasheet, as pairs of 'outside °C: efficiency' (for example 7: 4.5, 2: 3.8, -7: 2.8). An efficiency of 4.5 means 1 kWh of electricity gives 4.5 kWh of heat. Colder than the lowest temperature listed, gas is used.",
-          "ac_draw_w": "How much electricity one air conditioner draws while running, in watts. Used to work out whether the battery can supply it. Replaced by the real measured figure once an air conditioner has a power sensor and has run.",
           "swap_minutes": "After switching between gas and the air conditioner, wait at least this many minutes before switching back, so it does not flip back and forth."
+        }
+      },
+      "ac_unit_details": {
+        "title": "{unit}",
+        "description": "The efficiency and electrical draw of this air conditioner. Different sizes, makes and models differ, so each unit has its own.",
+        "data": {
+          "cop_table": "Heating COP (coefficient of performance) by outside temperature",
+          "ac_draw_w": "Typical electrical draw when heating (W)"
+        },
+        "data_description": {
+          "cop_table": "How efficiently this air conditioner heats at different outside temperatures: its COP (coefficient of performance), the kWh of heat it delivers for each kWh of electricity. Enter pairs of 'outside °C: COP', from the unit's datasheet or heating performance table (for example 7: 4.5, 2: 3.8, -7: 2.8). Do not use the seasonal SCOP figure, which is one average number. Colder than the lowest temperature listed, gas is used.",
+          "ac_draw_w": "How much electricity this air conditioner draws while heating, in watts. Used to work out whether the battery can supply it. Replaced by the real measured figure once the unit has a power sensor and has run."
+        }
+      },
+      "ac_unit": {
+        "title": "Air conditioner details",
+        "description": "Choose the air conditioner whose efficiency and draw you want to edit.",
+        "data": {
+          "unit": "Air conditioner"
+        },
+        "data_description": {
+          "unit": "Each air conditioner has its own heating COP table and typical draw."
         }
       }
     },
@@ -264,7 +291,8 @@
     },
     "abort": {
       "no_new_thermostats": "Every thermostat is already in a room.",
-      "no_rooms": "There are no rooms to edit yet."
+      "no_rooms": "There are no rooms to edit yet.",
+      "no_ac_units": "No air conditioners are set up yet. Add them under Air conditioning first."
     }
   },
   "selector": {

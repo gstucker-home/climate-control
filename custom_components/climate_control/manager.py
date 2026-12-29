@@ -31,8 +31,7 @@ class Manager:
         self._boiler_task: asyncio.Task | None = None
         self._guards: dict[str, callable] = {}
         self._unsubs: list = []
-        self._choice: str | None = None
-        self._choice_since = None
+        self._choices: dict = {}  # per air conditioner: (current choice, when it last changed)
 
     # ---- configuration -------------------------------------------------
     @property
@@ -95,22 +94,31 @@ class Manager:
             return None
         return v * 1000 if (self.hass.states.get(entity_id).attributes.get("unit_of_measurement") == "kW") else v
 
-    def energy(self) -> dict:
-        """Current gas versus air conditioning costs (pence per kWh of heat)."""
+    def energy(self, ac: str | None = None) -> dict:
+        """Current gas versus air conditioning costs (pence per kWh of heat) for one air conditioner (the first one by default)."""
+        units = self.opts.get(CONF_AC_UNITS) or []
+        ac = ac or (units[0] if units else "")
+        prof = (self.opts.get(CONF_AC_PROFILES) or {}).get(ac, {})
+        opts = {**self.opts}
+        if prof.get(CONF_COP_TABLE):
+            opts[CONF_COP_TABLE] = prof[CONF_COP_TABLE]
+        draw = prof.get(CONF_AC_DRAW_W) or opts.get(CONF_AC_DRAW_W)
+        outside = self._number(self.opts.get(CONF_OUTSIDE))
+        band = self._draw_band(outside)
+        learned = [v for key, r in self.rooms.items() if r["ac"] == ac and isinstance(d := self.data.get("ac_draw", {}).get(key), dict) and (v := d.get(band) or d.get("any"))]
+        if learned:  # what this air conditioner really draws at this outside temperature (measured)
+            draw = sum(learned) / len(learned)
+        opts[CONF_AC_DRAW_W] = draw
         ac_w = sum(w for r in self.rooms.values() if (w := self._watts(r["ac_power"])) is not None)
-        opts = self.opts
-        band = self._draw_band(self._number(self.opts.get(CONF_OUTSIDE)))
-        drawn = [v for d in self.data.get("ac_draw", {}).values() if (v := (d.get(band) or d.get("any") if isinstance(d, dict) else d)) and v > 0]
-        if drawn:  # what the air conditioners really draw at this outside temperature (measured), instead of the typical figure
-            opts = {**opts, CONF_AC_DRAW_W: sum(drawn) / len(drawn)}
-        snap = cost.snapshot(opts, dt_util.now(), self._number(self.opts.get(CONF_OUTSIDE)), self._number(self.opts.get(CONF_BATTERY_SOC)), self._choice, self._watts(self.opts.get(CONF_BATTERY_PSENSOR)), ac_w)
+        choice, since = self._choices.get(ac, (None, None))
+        snap = cost.snapshot(opts, dt_util.now(), outside, self._number(self.opts.get(CONF_BATTERY_SOC)), choice, self._watts(self.opts.get(CONF_BATTERY_PSENSOR)), ac_w)
         new, now = snap["cheapest"], dt_util.utcnow()
-        held = self._choice_since is not None and (now - self._choice_since).total_seconds() < float(self.opts.get(CONF_SWAP, SWAP_MINUTES)) * 60
-        if self._choice is not None and new != self._choice and held and not snap["reason"]:
-            new = snap["cheapest"] = self._choice  # too soon to swap again (missing data always falls back to gas at once)
-        elif new != self._choice:
-            self._choice_since = None if snap["reason"] else now  # a fallback for missing data must not start the hold
-        self._choice = new
+        held = since is not None and (now - since).total_seconds() < float(self.opts.get(CONF_SWAP, SWAP_MINUTES)) * 60
+        if choice is not None and new != choice and held and not snap["reason"]:
+            new = snap["cheapest"] = choice  # too soon to swap again (missing data always falls back to gas at once)
+        elif new != choice:
+            since = None if snap["reason"] else now  # a fallback for missing data must not start the hold
+        self._choices[ac] = (new, since)
         return snap
 
     def room_method(self, key: str):
@@ -129,7 +137,7 @@ class Manager:
         wanted, lowest = self.scheduled_temp(key), st.attributes.get("min_temp")
         if wanted is not None and lowest is not None and wanted < float(lowest):
             return "gas"  # the unit cannot heat to a setpoint this low (for example a 10 degree setback)
-        return "ac" if self.energy()["cheapest"] == "ac" else "gas"
+        return "ac" if self.energy(ac)["cheapest"] == "ac" else "gas"
 
     def cool_steps(self, key: str) -> dict:
         return self.room_state(key).setdefault("cool_steps", clean_steps({}))

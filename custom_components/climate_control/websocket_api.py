@@ -52,6 +52,8 @@ def ws_get(hass, connection, msg):
         "ac_mode": m.ac_mode,
         "cooling_entity": ent("switch", "cooling_mode") if m.ac_mode else None,
         "energy": m.energy() if m.ac_mode else None,
+        "energy_units": [{"entity": u, "name": (hass.states.get(u).attributes.get("friendly_name") if hass.states.get(u) else u), **{k: e[k] for k in ("ac_cost", "cop", "cheapest")}}
+                         for u in (m.opts.get(CONF_AC_UNITS) or []) for e in [m.energy(u)]] if m.ac_mode else [],
         "energy_cfg": {k: {**DEFAULTS, **m.opts}.get(k) for k in ENERGY_KEYS} if m.ac_mode else None,
         "days": DAYS,
         "rooms": [{

@@ -32,6 +32,7 @@ CONF_BATTERY = "battery_enabled"
 CONF_BATTERY_SOC = "battery_soc"
 CONF_BATTERY_RT = "battery_roundtrip"  # percent
 CONF_BATTERY_RESERVE = "battery_reserve"  # percent
+CONF_AC_PROFILES = "ac_profiles"  # per air conditioner: {entity_id: {cop_table, ac_draw_w}}
 CONF_AC_UNITS = "ac_units"  # climate entities that are air conditioners, never boiler thermostats
 CONF_AC = "ac_climate"      # per room: which air conditioner heats it
 SWAP_MINUTES = 15           # default minimum time between switching heating method

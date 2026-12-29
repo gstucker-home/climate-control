@@ -37,12 +37,24 @@ class ClimateControlFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(step_id="battery", data_schema=_battery_schema({**DEFAULTS, **self._opts}))
 
     async def async_step_ac(self, user_input=None):
-        errors = {}
         if user_input is not None:
-            errors = _ac_errors(user_input)
-            if not errors:
-                return self.async_create_entry(title="Climate Control", data={}, options=_merge(self._opts, user_input, AC_KEYS))
-        return self.async_show_form(step_id="ac", data_schema=_ac_schema({**DEFAULTS, **self._opts, **(user_input or {})}), errors=errors)
+            self._opts = _merge(self._opts, user_input, AC_KEYS)
+            self._queue = _missing_profiles(self._opts)
+            return await self._next_unit()
+        return self.async_show_form(step_id="ac", data_schema=_ac_schema({**DEFAULTS, **self._opts}))
+
+    async def _next_unit(self):
+        if self._queue:
+            self._unit = self._queue.pop(0)
+            return self.async_show_form(step_id="ac_unit_details", data_schema=_unit_schema({**DEFAULTS, **self._opts}, self._unit), description_placeholders={"unit": _unit_name(self.hass, self._unit)})
+        return self.async_create_entry(title="Climate Control", data={}, options=self._opts)
+
+    async def async_step_ac_unit_details(self, user_input=None):
+        errors = _ac_errors(user_input) if user_input is not None else {}
+        if user_input is not None and not errors:
+            self._opts = _save_profile(self._opts, self._unit, user_input)
+            return await self._next_unit()
+        return self.async_show_form(step_id="ac_unit_details", data_schema=_unit_schema({**DEFAULTS, **self._opts}, self._unit), errors=errors, description_placeholders={"unit": _unit_name(self.hass, self._unit)})
 
     @staticmethod
     def async_get_options_flow(entry):
@@ -68,7 +80,7 @@ def _clean(user_input):
 
 PRICE_KEYS = [CONF_GAS_PRICE, CONF_BOILER_EFF, CONF_RATE_DAY, CONF_RATE_NIGHT, CONF_NIGHT_START, CONF_NIGHT_END, CONF_RATE_PEAK, CONF_PEAK_START, CONF_PEAK_END]
 BATTERY_KEYS = [CONF_BATTERY, CONF_BATTERY_SOC, CONF_BATTERY_PSENSOR, CONF_BATTERY_MAX_KW, CONF_BATTERY_RT, CONF_BATTERY_RESERVE]
-AC_KEYS = [CONF_OUTSIDE, CONF_COP_TABLE, CONF_AC_UNITS, CONF_AC_DRAW_W, CONF_SWAP]
+AC_KEYS = [CONF_OUTSIDE, CONF_AC_UNITS, CONF_SWAP]
 
 
 def _merge(base, user_input, keys):
@@ -92,6 +104,37 @@ def _opt(o, key):
 
 def _num(lo, hi, step, unit):
     return sel.NumberSelector(sel.NumberSelectorConfig(min=lo, max=hi, step=step, unit_of_measurement=unit, mode=sel.NumberSelectorMode.BOX))
+
+
+def _missing_profiles(o):
+    have = o.get(CONF_AC_PROFILES) or {}
+    return [u for u in (o.get(CONF_AC_UNITS) or []) if u not in have]
+
+
+def _unit_schema(o, unit):
+    p = (o.get(CONF_AC_PROFILES) or {}).get(unit, {})
+    return vol.Schema({
+        vol.Required(CONF_COP_TABLE, default=p.get(CONF_COP_TABLE) or o.get(CONF_COP_TABLE) or DEFAULT_COP_TABLE): sel.TextSelector(sel.TextSelectorConfig(multiline=True)),
+        vol.Required(CONF_AC_DRAW_W, default=p.get(CONF_AC_DRAW_W) or o.get(CONF_AC_DRAW_W) or 1000): _num(100, 5000, 50, "W"),
+    })
+
+
+def _save_profile(o, unit, user_input):
+    profiles = {**(o.get(CONF_AC_PROFILES) or {}), unit: {CONF_COP_TABLE: user_input[CONF_COP_TABLE], CONF_AC_DRAW_W: float(user_input[CONF_AC_DRAW_W])}}
+    return {**o, CONF_AC_PROFILES: profiles}
+
+
+def _unit_options(hass, o):
+    out = []
+    for u in o.get(CONF_AC_UNITS) or []:
+        st = hass.states.get(u)
+        out.append(sel.SelectOptionDict(value=u, label=(st.attributes.get("friendly_name") if st else None) or u))
+    return out
+
+
+def _unit_name(hass, unit):
+    st = hass.states.get(unit)
+    return (st.attributes.get("friendly_name") if st else None) or unit
 
 
 def _prices_schema(o):
@@ -123,8 +166,6 @@ def _ac_schema(o):
     return vol.Schema({
         _opt(o, CONF_AC_UNITS): sel.EntitySelector(sel.EntitySelectorConfig(domain="climate", multiple=True)),
         _opt(o, CONF_OUTSIDE): sel.EntitySelector(sel.EntitySelectorConfig(domain=["sensor", "weather"])),
-        vol.Required(CONF_COP_TABLE, default=o[CONF_COP_TABLE]): sel.TextSelector(sel.TextSelectorConfig(multiline=True)),
-        vol.Required(CONF_AC_DRAW_W, default=o.get(CONF_AC_DRAW_W, 1000)): _num(100, 5000, 50, "W"),
         vol.Required(CONF_SWAP, default=o.get(CONF_SWAP, SWAP_MINUTES)): _num(0, 120, 1, "min"),
     })
 
@@ -136,7 +177,7 @@ class OptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
         menu = ["add_all", "add_room", "edit_room", "remove_room", "settings"]
         if self.config_entry.options.get(CONF_MODE) == MODE_COMBI_AC:
-            menu += ["energy", "battery", "ac"]
+            menu += ["energy", "battery", "ac", "ac_unit"]
         return self.async_show_menu(step_id="init", menu_options=menu)
 
     async def async_step_settings(self, user_input=None):
@@ -172,12 +213,42 @@ class OptionsFlow(config_entries.OptionsFlow):
         return self.async_show_form(step_id="battery", data_schema=_battery_schema({**DEFAULTS, **base}))
 
     async def async_step_ac(self, user_input=None):
-        base, errors = self._base(), {}
+        base = self._base()
         if user_input is not None:
-            errors = _ac_errors(user_input)
-            if not errors:
-                return self.async_create_entry(data=_merge(base, user_input, AC_KEYS))
-        return self.async_show_form(step_id="ac", data_schema=_ac_schema({**DEFAULTS, **base, **(user_input or {})}), errors=errors)
+            merged = _merge(base, user_input, AC_KEYS)
+            self._queue = _missing_profiles(merged)
+            if self._queue:  # new air conditioners: ask for each one's COP table and draw
+                self._pending = merged
+                self._unit = self._queue.pop(0)
+                return self._unit_form(merged)
+            return self.async_create_entry(data=merged)
+        return self.async_show_form(step_id="ac", data_schema=_ac_schema({**DEFAULTS, **base}))
+
+    def _unit_form(self, base, errors=None):
+        return self.async_show_form(step_id="ac_unit_details", data_schema=_unit_schema({**DEFAULTS, **base}, self._unit), errors=errors or {}, description_placeholders={"unit": _unit_name(self.hass, self._unit)})
+
+    async def async_step_ac_unit(self, user_input=None):
+        base = self._base()
+        if not base.get(CONF_AC_UNITS):
+            return self.async_abort(reason="no_ac_units")
+        if user_input is not None:
+            self._unit, self._queue = user_input["unit"], []
+            return self._unit_form(base)
+        return self.async_show_form(step_id="ac_unit", data_schema=vol.Schema({
+            vol.Required("unit", default=base[CONF_AC_UNITS][0]): sel.SelectSelector(sel.SelectSelectorConfig(options=_unit_options(self.hass, base))),
+        }))
+
+    async def async_step_ac_unit_details(self, user_input=None):
+        base = self._base()
+        errors = _ac_errors(user_input) if user_input is not None else {}
+        if user_input is None or errors:
+            return self._unit_form(base, errors)
+        merged = _save_profile(base, self._unit, user_input)
+        if getattr(self, "_queue", None):
+            self._pending = merged
+            self._unit = self._queue.pop(0)
+            return self._unit_form(merged)
+        return self.async_create_entry(data=merged)
 
     # ---- add rooms ----------------------------------------------------
     async def async_step_add_room(self, user_input=None):
