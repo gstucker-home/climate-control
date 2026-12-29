@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
-from homeassistant.const import UnitOfTemperature
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.const import UnitOfEnergy, UnitOfTemperature
 from homeassistant.core import callback
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
@@ -18,6 +18,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
     ents += [HeatingMethod(m, k) for k, r in m.rooms.items() if m.ac_mode and r["ac"]]
     if m.ac_mode:
         ents += [EnergySensor(m, *spec) for spec in EnergySensor.SPECS]
+    ents += [DailySensor(m, *spec) for spec in DailySensor.SPECS if m.ac_mode or not spec[0].startswith("ac_")]
+    ents += [RoomGasToday(m, k) for k, r in m.rooms.items() if r.get("rad_watts")]
     async_add_entities(ents)
 
 
@@ -106,3 +108,45 @@ class HoldSensor(CCEntity, SensorEntity):
     def extra_state_attributes(self):
         h = self.manager.hold(self.key)
         return {"temperature": h["temp"]} if h else {}
+
+
+class DailySensor(CCEntity, SensorEntity):
+    """Today's running totals, reset at midnight. Handy for graphs, automations and the Energy dashboard."""
+
+    E, TI = SensorDeviceClass.ENERGY, SensorStateClass.TOTAL_INCREASING
+    SPECS = [
+        ("boiler_hours", "Boiler on-time today", "h", None, TI, "mdi:fire"),
+        ("boiler_starts", "Boiler starts today", None, None, TI, "mdi:counter"),
+        ("gas_heat_kwh", "Gas for heating today (estimate)", UnitOfEnergy.KILO_WATT_HOUR, E, TI, "mdi:fire"),
+        ("ac_kwh", "Air conditioner electricity today", UnitOfEnergy.KILO_WATT_HOUR, E, TI, "mdi:air-conditioner"),
+        ("ac_cost", "Air conditioner cost today", "GBP", SensorDeviceClass.MONETARY, None, "mdi:currency-gbp"),
+        ("ac_saving", "Air conditioner saving against gas today", "GBP", SensorDeviceClass.MONETARY, None, "mdi:piggy-bank-outline"),
+    ]
+
+    def __init__(self, m, field, name, unit, dclass, sclass, icon):
+        super().__init__(m, None)
+        self._field = field
+        self._attr_name, self._attr_icon = name, icon
+        self._attr_native_unit_of_measurement, self._attr_device_class, self._attr_state_class = unit, dclass, sclass
+        self._attr_unique_id = f"{m.entry.entry_id}_today_{field}"
+
+    @property
+    def native_value(self):
+        return self.manager.today()[self._field]
+
+
+class RoomGasToday(CCEntity, SensorEntity):
+    """Estimated gas a room's radiators used today, from its radiator output and the time it called for heat."""
+    _attr_name = "Gas for heating today (estimate)"
+    _attr_device_class = SensorDeviceClass.ENERGY
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+    _attr_icon = "mdi:fire"
+
+    def __init__(self, m, key):
+        super().__init__(m, key)
+        self._attr_unique_id = f"{m.entry.entry_id}_{key}_gas_today"
+
+    @property
+    def native_value(self):
+        return self.manager.today()["room_gas"].get(self.key, 0.0)

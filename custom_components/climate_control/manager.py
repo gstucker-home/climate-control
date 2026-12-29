@@ -640,6 +640,21 @@ class Manager:
         return {"days": out, "fit": fit, "gas_price": gas_p, "boiler_eff": eff, "gas_meter": bool(self.opts.get(CONF_GAS_METER)), "elec_meter": bool(self.opts.get(CONF_ELEC_METER)),
                 "rooms": {k: r["name"] for k, r in self.rooms.items()}, "calls": list(reversed(self.data.get("calls", [])))[:40]}
 
+    def today(self) -> dict:
+        """Today's running totals, for the daily sensors."""
+        d = self.data.get("usage", {}).get(dt_util.now().date().isoformat(), {})
+        eff, gas_p = float(self.opts.get(CONF_BOILER_EFF, DEFAULTS[CONF_BOILER_EFF])) / 100.0, float(self.opts.get(CONF_GAS_PRICE, DEFAULTS[CONF_GAS_PRICE]))
+        ac = d.get("ac", {})
+        heat = sum(a["heat_kwh"] for a in ac.values())
+        ac_cost = sum(a["cost_p"] for a in ac.values()) / 100.0
+        return {
+            "boiler_hours": round(d.get("boiler_min", 0) / 60.0, 2), "boiler_starts": d.get("boiler_starts", 0),
+            "gas_heat_kwh": round(sum(d.get("room_heat", {}).values()) / eff, 3),
+            "room_gas": {k: round(v / eff, 3) for k, v in d.get("room_heat", {}).items()},
+            "ac_kwh": round(sum(a["kwh"] for a in ac.values()), 3), "ac_cost": round(ac_cost, 2),
+            "ac_saving": round(heat / eff * gas_p / 100.0 - ac_cost, 2),
+        }
+
     async def _tick(self, _now) -> None:
         self._record_usage()
         self._track_overrun()
