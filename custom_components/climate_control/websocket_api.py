@@ -52,7 +52,7 @@ def ws_get(hass, connection, msg):
         "off_delay": m.opts.get("off_delay_minutes"),
         "entry_id": eid,
         "ac_mode": m.ac_mode,
-        "boost_delta": m.opts.get(CONF_BOOST_DELTA, BOOST_DELTA), "boost_minutes": m.opts.get(CONF_BOOST_MINUTES, BOOST_MINUTES),
+        "boost_delta": m.opts.get(CONF_BOOST_DELTA, BOOST_DELTA),
         "cooling_entity": ent("switch", "cooling_mode") if m.ac_mode else None,
         "energy": m.energy() if m.ac_mode else None,
         "energy_units": [{"entity": u, "name": (hass.states.get(u).attributes.get("friendly_name") if hass.states.get(u) else u), **{k: e[k] for k in ("ac_cost", "cop", "cheapest")}}
@@ -161,7 +161,7 @@ async def ws_set_energy(hass, connection, msg):
 
 
 
-@websocket_api.websocket_command({vol.Required("type"): "climate_control/boost", vol.Required("room"): str})
+@websocket_api.websocket_command({vol.Required("type"): "climate_control/boost", vol.Required("room"): str, vol.Optional("minutes"): vol.Coerce(float)})
 @websocket_api.async_response
 async def ws_boost(hass, connection, msg):
     m = _manager(hass)
@@ -169,7 +169,7 @@ async def ws_boost(hass, connection, msg):
         connection.send_error(msg["id"], "not_found", "Unknown room")
         return
     try:
-        await m.boost(msg["room"])
+        await m.boost(msg["room"], msg.get("minutes"))
     except ValueError as err:
         connection.send_error(msg["id"], "invalid", str(err))
         return

@@ -153,6 +153,9 @@ class Manager:
     def hold(self, key: str):
         """The active manual hold of a room ({temp, until, mode}), or None."""
         h = self.data.get("holds", {}).get(key)
+        b = self.data.get("boosts", {}).get(key)
+        if not h and b and not self.cooling_mode and (dt_util.parse_datetime(b["until"]) or dt_util.utcnow()) > dt_util.utcnow():
+            return {"temp": max(b["temps"].values()), "until": b["until"], "mode": "heat"}
         if not h:
             return None
         until = dt_util.parse_datetime(h["until"])
@@ -189,22 +192,64 @@ class Manager:
     async def cancel_hold(self, key: str) -> None:
         if self.data.get("holds", {}).pop(key, None) is not None:
             self._save()
+        await self._end_boost(key)
         await self.apply_room(key)
         self.evaluate_boiler()
 
-    async def boost(self, key: str) -> None:
+    async def boost(self, key: str, minutes: float | None = None) -> None:
+        """Raise a room by the boost amount for a while, whatever make of thermostat it has."""
         rs = self.room_state(key)
-        if key not in self.rooms or self.cooling_mode or self.data["away"] or not (rs["enabled"] and rs["ha"]):
-            raise ValueError("Boost works on a room that is enabled and following its schedule, in heating mode")
-        base = self.scheduled_temp(key)
-        if base is None:
-            raise ValueError("This room has no schedule to boost from")
-        top = 30.0
+        if key not in self.rooms or self.cooling_mode or self.data["away"] or not rs["enabled"]:
+            raise ValueError("Boost works on an enabled room, in heating mode, when Away mode is off")
+        minutes = float(minutes or 60)
+        delta = float(self.opts.get(CONF_BOOST_DELTA, BOOST_DELTA))
+        if rs["ha"]:
+            base = self.scheduled_temp(key)
+            if base is None:
+                raise ValueError("This room has no schedule to boost from")
+            top = 30.0
+            for ent in self.rooms[key]["climates"]:
+                st = self._usable(ent)
+                if st is not None and st.attributes.get("max_temp") is not None:
+                    top = min(top, float(st.attributes["max_temp"]))
+            await self.set_hold(key, min(base + delta, top), minutes)
+            return
+        # a room that keeps its own programme: raise its current target, then put it back afterwards
+        boosts = self.data.setdefault("boosts", {})
+        old = boosts.get(key, {})
+        prev, temps = dict(old.get("prev", {})), {}
         for ent in self.rooms[key]["climates"]:
             st = self._usable(ent)
-            if st is not None and st.attributes.get("max_temp") is not None:
-                top = min(top, float(st.attributes["max_temp"]))
-        await self.set_hold(key, min(base + float(self.opts.get(CONF_BOOST_DELTA, BOOST_DELTA)), top), float(self.opts.get(CONF_BOOST_MINUTES, BOOST_MINUTES)))
+            cur = st.attributes.get("temperature") if st else None
+            if st is None or not isinstance(cur, (int, float)):
+                continue
+            prev.setdefault(ent, cur)  # a second boost keeps the original target
+            base = prev[ent]
+            top = float(st.attributes.get("max_temp", 30) or 30)
+            temps[ent] = min(float(base) + delta, top)
+            await self._climate("set_temperature", ent, temperature=temps[ent])
+        if not temps:
+            raise ValueError("No thermostat in this room can be boosted right now")
+        boosts[key] = {"prev": prev, "temps": temps, "until": dt_util.as_utc(dt_util.now() + timedelta(minutes=minutes)).isoformat()}
+        self._save()
+        self.evaluate_boiler()
+
+    async def _end_boost(self, key: str) -> None:
+        b = self.data.get("boosts", {}).pop(key, None)
+        if not b:
+            return
+        for ent, prev in b["prev"].items():
+            st = self._usable(ent)
+            if st is not None and st.attributes.get("temperature") == b["temps"].get(ent):  # unchanged by hand since the boost
+                await self._climate("set_temperature", ent, temperature=prev)
+        self._save()
+        self.evaluate_boiler()
+
+    async def _expire_boosts(self, everything: bool = False) -> None:
+        for key, b in list(self.data.get("boosts", {}).items()):
+            until = dt_util.parse_datetime(b["until"])
+            if everything or until is None or until <= dt_util.utcnow():
+                await self._end_boost(key)
 
     def _expire_holds(self) -> None:
         holds = self.data.get("holds", {})
@@ -423,6 +468,7 @@ class Manager:
 
     async def _tick(self, _now) -> None:
         self._expire_holds()
+        await self._expire_boosts()
         self._learn_draw()
         self._ticks += 1
         await self._push_external(refresh=self._ticks % 10 == 0)
@@ -437,6 +483,7 @@ class Manager:
         if on == self.data["away"]:
             return
         if on:
+            await self._expire_boosts(everything=True)
             self.data["pre_away"] = {
                 "enabled": {k: self.room_state(k)["enabled"] for k in self.rooms},
                 "targets": {c: (self._usable(c) or _Dummy).attributes.get("temperature") for r in self.rooms.values() for c in r["climates"]},

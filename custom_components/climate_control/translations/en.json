@@ -290,13 +290,11 @@
         "description": "What happens when you change a room's temperature by hand, or press Boost, while Climate Control is running that room's schedule. The change is held for a time, then the schedule resumes.",
         "data": {
           "hold_minutes": "Keep a manual change for (minutes)",
-          "boost_delta": "Boost adds (°C)",
-          "boost_minutes": "Boost lasts (minutes)"
+          "boost_delta": "Boost adds (°C)"
         },
         "data_description": {
           "hold_minutes": "How long a temperature you set by hand is kept, in minutes. It ends sooner if the next schedule step starts first. 0 means the schedule takes over again at once.",
-          "boost_delta": "How many degrees the Boost button adds to the room's scheduled temperature. This is Climate Control's own boost, separate from the boost preset on the thermostat itself.",
-          "boost_minutes": "How long a boost lasts, in minutes. It ends sooner if the next schedule step starts first."
+          "boost_delta": "How many degrees the Boost buttons (30 min, 1 h, 2 h, 3 h) on every room card add to the room's temperature. Works on any make of thermostat. For a room Climate Control does not schedule, the old target is put back afterwards."
         }
       }
     },

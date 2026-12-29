@@ -214,15 +214,13 @@ class ClimateControlPanel extends HTMLElement {
           const coolLine = "";
           const haOn = (this._st(x.r.ha_entity) || {}).state === "on", hs = x.r.hold_entity ? this._st(x.r.hold_entity) : null;
           const held = !!(hs && hs.state && !["unknown", "unavailable"].includes(hs.state)), mins = held ? Math.max(0, Math.ceil((new Date(hs.state) - Date.now()) / 60000)) : 0;
-          const holdLine = !haOn ? "" : held
-            ? `Held at <b>${hs.attributes.temperature} °C</b> for ${mins} more min <button class="bt" data-h="cancel" title="Stop the hold now and go back to the schedule.">Cancel</button>`
-            : (coolOn ? "" : `<button class="bt" data-h="boost" title="Raise this room by ${d.boost_delta} °C for ${d.boost_minutes} minutes (or until the next schedule step, if sooner), then go back to the schedule. Climate Control's own boost, set under Configure, Manual changes and boost.">Boost +${d.boost_delta} °C</button>`);
+          const holdLine = (held ? `Held at <b>${hs.attributes.temperature} °C</b> for ${mins} more min<br>` : "") + (coolOn ? "" : `<span class="sub" title="Raise this room by ${d.boost_delta} °C for the time chosen, then go back to how it was. Works on any make of thermostat. The size of the boost is set under Configure, Manual changes and boost.">Boost +${d.boost_delta} °C:</span> ${[[30, "30m"], [60, "1h"], [120, "2h"], [180, "3h"]].map(([n, t]) => `<button class="bt" data-h="boost" data-n="${n}">${t}</button>`).join(" ")} `) + `<button class="bt" data-h="cancel" title="Stop any boost or manual hold in this room and go back to the schedule.">Cancel overrides</button>`;
           const ss = x.r.source_entity ? this._st(x.r.source_entity) : null;
           const srcLine = ss && !coolOn ? `<span class="sub" title="Automatic uses whichever of gas or the air conditioner is cheaper. Choose Air conditioner or Gas to force this room, even if it costs more.">Heating source:</span> ${["Automatic", "Air conditioner", "Gas"].map((o) => `<button class="bt ${ss.state === o ? "on" : ""}" data-s="${o}">${o}</button>`).join(" ")}` : "";
           const extra = [srcLine, holdLine].filter(Boolean).join("<br>");
           oth.innerHTML = (acLine ? acLine + coolLine + "<br>" : "") + (extra ? extra + "<br>" : "") + x.r.climates.slice(1).map((c) => { const st = this._st(c), a = st ? st.attributes : {}; return st ? `${esc(a.friendly_name || c)}: ${a.current_temperature ?? "–"} °C → ${a.temperature ?? "–"} °C` : ""; }).join("<br>") + (x.r.sensor && this._ok(x.r.sensor) ? `<br>Room sensor: ${this._st(x.r.sensor).state} °C` : "");
           oth.querySelectorAll("button[data-h]").forEach((btn) => btn.onclick = async () => {
-            try { await this._hass.callWS({ type: btn.dataset.h === "boost" ? "climate_control/boost" : "climate_control/cancel_hold", room: x.r.key }); } catch (e) { window.alert("Could not do that: " + (e.message || "error")); }
+            try { await this._hass.callWS(btn.dataset.h === "boost" ? { type: "climate_control/boost", room: x.r.key, minutes: Number(btn.dataset.n) } : { type: "climate_control/cancel_hold", room: x.r.key }); } catch (e) { window.alert("Could not do that: " + (e.message || "error")); }
           });
           oth.querySelectorAll("button[data-s]").forEach((btn) => btn.onclick = () => this._hass.callService("select", "select_option", { option: btn.dataset.s }, { entity_id: x.r.source_entity }));
           oth.querySelectorAll("button[data-m]").forEach((btn) => btn.onclick = async () => {

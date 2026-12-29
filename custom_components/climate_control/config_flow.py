@@ -257,7 +257,6 @@ class OptionsFlow(config_entries.OptionsFlow):
         return self.async_show_form(step_id="manual", data_schema=vol.Schema({
             vol.Required(CONF_HOLD_MINUTES, default=o.get(CONF_HOLD_MINUTES, HOLD_MINUTES)): _num(0, 720, 5, "min"),
             vol.Required(CONF_BOOST_DELTA, default=o.get(CONF_BOOST_DELTA, BOOST_DELTA)): _num(0.5, 6, 0.5, "°C"),
-            vol.Required(CONF_BOOST_MINUTES, default=o.get(CONF_BOOST_MINUTES, BOOST_MINUTES)): _num(5, 720, 5, "min"),
         }))
 
     # ---- add rooms ----------------------------------------------------
