@@ -41,4 +41,4 @@ Away turns every room off and holds each thermostat at the frost temperature. Th
 
 ## Author
 
-https://github.com/gstucker-home/HomeAssistant
+https://github.com/gstucker-home/climate-control

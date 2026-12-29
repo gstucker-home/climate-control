@@ -3,7 +3,7 @@
   "name": "Climate Control",
   "version": "2.0.1",
   "config_flow": true,
-  "documentation": "https://github.com/gstucker-home/HomeAssistant",
+  "documentation": "https://github.com/gstucker-home/climate-control",
   "codeowners": [
     "@gstucker-home"
   ],
@@ -14,5 +14,5 @@
     "panel_custom"
   ],
   "iot_class": "calculated",
-  "issue_tracker": "https://github.com/gstucker-home/HomeAssistant/issues"
+  "issue_tracker": "https://github.com/gstucker-home/climate-control/issues"
 }

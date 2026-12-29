@@ -63,7 +63,7 @@ Home Assistant has an app store called the **Marketplace** (also known as HACS).
 3. Near the search box at the top is a small link icon. Click it. If you cannot see it, click the three dots and look for **Custom repositories**.
 4. Paste this address:
 
-   `https://github.com/gstucker-home/HomeAssistant`
+   `https://github.com/gstucker-home/climate-control`
 
 5. Set the type to **Integration**, then click **Add**.
 6. In the Marketplace search box, type `gstucker`. (Searching for "Climate Control" will not find it.)
@@ -141,4 +141,4 @@ If a room has an air conditioner, turn on **Air conditioning** in the options me
 - **A room is missing:** its thermostat has no area, or it is not a "climate" entity. Fix it in Part 1, then press **Rescan**.
 - **The boiler does not fire:** check the boiler switch under **Boiler settings**, and that at least one room is calling for heat (Status tab, Action row).
 
-Please report problems at https://github.com/gstucker-home/HomeAssistant/issues
+Please report problems at https://github.com/gstucker-home/climate-control/issues

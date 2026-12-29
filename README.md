@@ -1,4 +1,4 @@
-# HomeAssistant
+# Climate Control for Home Assistant
 
 Home Assistant projects, including **Climate Control**: room-by-room heating, with optional air conditioning, cost-based choice of gas or air conditioner, usage and graphs.
 
