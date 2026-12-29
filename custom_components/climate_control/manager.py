@@ -43,7 +43,7 @@ class Manager:
         out = {}
         for r in self.opts.get(CONF_ROOMS, []):
             climates = list(r.get(CONF_CLIMATES) or ([r[CONF_CLIMATE]] if r.get(CONF_CLIMATE) else []))
-            out[slugify(r[CONF_ROOM_NAME])] = {"name": r[CONF_ROOM_NAME], "climates": climates, "climate": climates[0] if climates else None, "sensor": r.get(CONF_SENSOR), "ac": r.get(CONF_AC)}
+            out[slugify(r[CONF_ROOM_NAME])] = {"name": r[CONF_ROOM_NAME], "climates": climates, "climate": climates[0] if climates else None, "sensor": r.get(CONF_SENSOR), "ac": r.get(CONF_AC), "ac_power": r.get(CONF_AC_POWER)}
         return out
 
     @property
@@ -87,9 +87,17 @@ class Manager:
         except (ValueError, TypeError):
             return None
 
+    def _watts(self, entity_id):
+        """A power sensor in watts (kW sensors are converted); None when unavailable."""
+        v = self._number(entity_id)
+        if v is None:
+            return None
+        return v * 1000 if (self.hass.states.get(entity_id).attributes.get("unit_of_measurement") == "kW") else v
+
     def energy(self) -> dict:
         """Current gas versus air conditioning costs (pence per kWh of heat)."""
-        snap = cost.snapshot(self.opts, dt_util.now(), self._number(self.opts.get(CONF_OUTSIDE)), self._number(self.opts.get(CONF_BATTERY_SOC)), self._choice)
+        ac_w = sum(w for r in self.rooms.values() if (w := self._watts(r["ac_power"])) is not None)
+        snap = cost.snapshot(self.opts, dt_util.now(), self._number(self.opts.get(CONF_OUTSIDE)), self._number(self.opts.get(CONF_BATTERY_SOC)), self._choice, self._watts(self.opts.get(CONF_BATTERY_PSENSOR)), ac_w)
         new, now = snap["cheapest"], dt_util.utcnow()
         held = self._choice_since is not None and (now - self._choice_since).total_seconds() < float(self.opts.get(CONF_SWAP, SWAP_MINUTES)) * 60
         if self._choice is not None and new != self._choice and held and not snap["reason"]:

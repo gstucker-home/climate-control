@@ -81,6 +81,12 @@ def _energy_schema(o):
         vol.Required(CONF_BATTERY, default=o.get(CONF_BATTERY, False)): sel.BooleanSelector(),
         opt(CONF_BATTERY_SOC, None): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="battery")),
         opt(CONF_AC_UNITS, None): sel.EntitySelector(sel.EntitySelectorConfig(domain="climate", multiple=True)),
+        vol.Required(CONF_BATTERY_MAX_KW, default=o.get(CONF_BATTERY_MAX_KW, 0.0)): num(0, 50, 0.1, "kW"),
+        opt(CONF_BATTERY_PSENSOR, None): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="power")),
+        vol.Required(CONF_AC_DRAW_W, default=o.get(CONF_AC_DRAW_W, 1000)): num(100, 5000, 50, "W"),
+        vol.Required(CONF_BATTERY_WINDOW, default=o.get(CONF_BATTERY_WINDOW, False)): sel.BooleanSelector(),
+        vol.Required(CONF_BATTERY_START, default=o.get(CONF_BATTERY_START, "16:00:00")): sel.TimeSelector(),
+        vol.Required(CONF_BATTERY_END, default=o.get(CONF_BATTERY_END, "18:00:00")): sel.TimeSelector(),
         vol.Required(CONF_BATTERY_RT, default=o[CONF_BATTERY_RT]): num(50, 100, 1, "%"),
         vol.Required(CONF_BATTERY_RESERVE, default=o[CONF_BATTERY_RESERVE]): num(0, 100, 1, "%"),
         vol.Required(CONF_SWAP, default=o.get(CONF_SWAP, SWAP_MINUTES)): num(0, 120, 1, "min"),
@@ -178,6 +184,8 @@ class OptionsFlow(config_entries.OptionsFlow):
                 new[CONF_SENSOR] = user_input[CONF_SENSOR]
             if user_input.get(CONF_AC):
                 new[CONF_AC] = user_input[CONF_AC]
+                if user_input.get(CONF_AC_POWER):
+                    new[CONF_AC_POWER] = user_input[CONF_AC_POWER]
             return self.async_create_entry(data={**o, CONF_ROOMS: [new if r is cur else r for r in rooms]})
         sensor_key = vol.Optional(CONF_SENSOR, description={"suggested_value": cur.get(CONF_SENSOR)}) if cur.get(CONF_SENSOR) else vol.Optional(CONF_SENSOR)
         fields = {
@@ -188,6 +196,8 @@ class OptionsFlow(config_entries.OptionsFlow):
         if o.get(CONF_MODE) == MODE_COMBI_AC and units:
             fields[vol.Optional(CONF_AC, description={"suggested_value": cur.get(CONF_AC)}) if cur.get(CONF_AC) else vol.Optional(CONF_AC)] = sel.EntitySelector(
                 sel.EntitySelectorConfig(domain="climate", include_entities=units))
+            fields[vol.Optional(CONF_AC_POWER, description={"suggested_value": cur.get(CONF_AC_POWER)}) if cur.get(CONF_AC_POWER) else vol.Optional(CONF_AC_POWER)] = sel.EntitySelector(
+                sel.EntitySelectorConfig(domain="sensor", device_class="power"))
         return self.async_show_form(step_id="edit_room_details", data_schema=vol.Schema(fields), description_placeholders={"room": self._editing})
 
     async def async_step_remove_room(self, user_input=None):

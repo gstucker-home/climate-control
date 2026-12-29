@@ -30,6 +30,12 @@
           "cop_table": "Air conditioner efficiency by outside temperature",
           "battery_enabled": "I have a home battery",
           "battery_soc": "Battery charge sensor (optional)",
+          "battery_max_kw": "Battery maximum output (kW, 0 = do not limit)",
+          "battery_power_sensor": "Battery power sensor (watts, positive while discharging)",
+          "ac_draw_w": "Typical electrical draw of one running air conditioner (W)",
+          "battery_window": "The battery only supplies the house inside a time window",
+          "battery_start": "Battery supplies the house from",
+          "battery_end": "Battery supplies the house until",
           "battery_roundtrip": "Battery round-trip efficiency",
           "battery_reserve": "Battery reserve (do not count it below this charge)",
           "ac_units": "Air conditioner units (all of them, any rooms)",
@@ -108,7 +114,8 @@
         "data": {
           "climates": "Thermostats",
           "temp_sensor": "Room temperature sensor (optional)",
-          "ac_climate": "Air conditioner heating this room (optional)"
+          "ac_climate": "Air conditioner heating this room (optional)",
+          "ac_power": "Power sensor measuring this air conditioner (optional, for example a Shelly EM channel)"
         }
       },
       "energy": {
@@ -128,6 +135,12 @@
           "cop_table": "Air conditioner efficiency by outside temperature",
           "battery_enabled": "I have a home battery",
           "battery_soc": "Battery charge sensor (optional)",
+          "battery_max_kw": "Battery maximum output (kW, 0 = do not limit)",
+          "battery_power_sensor": "Battery power sensor (watts, positive while discharging)",
+          "ac_draw_w": "Typical electrical draw of one running air conditioner (W)",
+          "battery_window": "The battery only supplies the house inside a time window",
+          "battery_start": "Battery supplies the house from",
+          "battery_end": "Battery supplies the house until",
           "battery_roundtrip": "Battery round-trip efficiency",
           "battery_reserve": "Battery reserve (do not count it below this charge)",
           "ac_units": "Air conditioner units (all of them, any rooms)",

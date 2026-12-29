@@ -56,7 +56,7 @@ def gas_heat_cost(gas_price: float, boiler_eff_percent: float) -> float:
     return gas_price / (boiler_eff_percent / 100.0)
 
 
-def electric_price(now: datetime, o: dict, soc: float | None = None) -> tuple[float, str]:
+def electric_price(now: datetime, o: dict, soc: float | None = None, battery_w: float | None = None, ac_w: float = 0.0) -> tuple[float, str]:
     """Pence per kWh of electricity right now, and which band: 'peak', 'day', 'night' or 'battery'.
     A peak window (for example 16:00-19:00) wins over everything else when the tariff has a peak rate."""
     day, night, peak = float(o[CONF_RATE_DAY]), float(o[CONF_RATE_NIGHT]), float(o.get(CONF_RATE_PEAK) or 0)
@@ -66,11 +66,23 @@ def electric_price(now: datetime, o: dict, soc: float | None = None) -> tuple[fl
         base, band = night, "night"
     else:
         base, band = day, "day"
-    if o.get(CONF_BATTERY) and soc is not None and soc > float(o.get(CONF_BATTERY_RESERVE, 0)) and band in ("day", "peak"):
+    available = o.get(CONF_BATTERY) and soc is not None and soc > float(o.get(CONF_BATTERY_RESERVE, 0)) and band in ("day", "peak")
+    if available and o.get(CONF_BATTERY_WINDOW) and not is_night(now, o.get(CONF_BATTERY_START, "16:00:00"), o.get(CONF_BATTERY_END, "18:00:00")):
+        available = False  # the battery is only set to supply the house inside its discharge window
+    if available:
         # Battery was charged at the night rate; it loses a little in the round trip.
         from_battery = night / (float(o.get(CONF_BATTERY_RT, 100)) / 100.0)
         if from_battery < base:
-            return from_battery, "battery"
+            share = 1.0
+            max_w = float(o.get(CONF_BATTERY_MAX_KW) or 0) * 1000
+            if max_w > 0 and battery_w is not None:
+                # Spare output: what the battery can still give, plus what the running air conditioners already take from it.
+                spare = max(0.0, max_w - max(battery_w, 0.0) + max(ac_w, 0.0))
+                share = min(1.0, spare / max(float(o.get(CONF_AC_DRAW_W) or 1000), 1.0))
+            if share >= 0.99:
+                return from_battery, "battery"
+            if share > 0:
+                return share * from_battery + (1 - share) * base, "mixed"
     return base, band
 
 
@@ -83,14 +95,14 @@ def decide(gas_cost: float, ac_cost: float | None, current: str | None = None, m
     return "ac" if ac_cost < gas_cost * (1 - margin) else "gas"
 
 
-def snapshot(o: dict, now: datetime, outside: float | None, soc: float | None, current: str | None = None) -> dict:
+def snapshot(o: dict, now: datetime, outside: float | None, soc: float | None, current: str | None = None, battery_w: float | None = None, ac_w: float = 0.0) -> dict:
     """Everything the sensors and panel need, in one dict."""
     cfg = {**DEFAULTS, **o}
     try:
         table = parse_cop_table(cfg[CONF_COP_TABLE])
     except ValueError:
         table = None
-    price, band = electric_price(now, cfg, soc)
+    price, band = electric_price(now, cfg, soc, battery_w, ac_w)
     gas = gas_heat_cost(float(cfg[CONF_GAS_PRICE]), float(cfg[CONF_BOILER_EFF]))
     cop = cop_at(table, outside) if table else None
     ac = price / cop if cop else None

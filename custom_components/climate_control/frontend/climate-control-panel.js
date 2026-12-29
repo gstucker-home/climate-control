@@ -194,7 +194,7 @@ class ClimateControlPanel extends HTMLElement {
           const b = x.el.querySelector(".en"); b.classList.toggle("on", en);
           const oth = x.el.querySelector(".others");
           const ms = x.r.method_entity ? this._st(x.r.method_entity) : null, ac = x.r.ac ? this._st(x.r.ac) : null;
-          const acLine = (ms ? `Heating with: <b>${esc(ms.state)}</b>` : "") + (ac ? `<br>Air conditioner: ${ac.state === "off" ? "off" : (ac.attributes.current_temperature ?? "–") + " °C → " + (ac.attributes.temperature ?? "–") + " °C" + (ac.attributes.hvac_action ? ", " + esc(ac.attributes.hvac_action) : "")}` : "");
+          const acLine = (ms ? `Heating with: <b>${esc(ms.state)}</b>` : "") + (ac ? `<br>Air conditioner: ${ac.state === "off" ? "off" : (ac.attributes.current_temperature ?? "–") + " °C → " + (ac.attributes.temperature ?? "–") + " °C" + (ac.attributes.hvac_action ? ", " + esc(ac.attributes.hvac_action) : "")}` : "") + (x.r.ac_power && this._ok(x.r.ac_power) ? `<br>Electricity use: ${this._st(x.r.ac_power).state} W` : "");
           const coolOn = d.cooling_entity && (this._st(d.cooling_entity) || {}).state === "on";
           const modeLine = x.r.ac && d.cooling_entity ? `<br><span class="sub">Mode (applies to the whole house):</span> <button class="bt ${coolOn ? "" : "on"}" data-m="heat">Heat</button> <button class="bt ${coolOn ? "on" : ""}" data-m="cool">Cool</button>` : "";
           const coolLine = modeLine;
@@ -367,7 +367,7 @@ class ClimateControlPanel extends HTMLElement {
     if (!e) return "";
     if (this._editEnergy) return this._energyForm();
     const p = (x) => (x === null || x === undefined ? "N/A" : x.toFixed(2) + " p/kWh");
-    const band = { day: "day rate", night: "night rate", peak: "peak rate", battery: "from the battery" }[e.band] || e.band;
+    const band = { day: "day rate", night: "night rate", peak: "peak rate", battery: "from the battery", mixed: "part battery, part grid (battery at its output limit)" }[e.band] || e.band;
     return `<div class="card"><div class="hdr"><h2>Heating costs right now</h2><button class="bt" data-act="eedit">Edit prices</button></div>
       <div class="sub" style="margin-bottom:6px">Cost of each kWh of heat in the room. Gas is the gas price divided by the boiler efficiency. The air conditioner is the electricity price divided by its efficiency at the current outside temperature.</div>
       <div class="row"><span>Electricity price<div class="sub">${esc(band)}</div></span><span>${p(e.electric_price)}</span></div>
@@ -390,6 +390,10 @@ class ClimateControlPanel extends HTMLElement {
       <div class="row"><span>Peak rate starts</span><span><input data-f="peak_start" type="time" value="${t(c.peak_start)}"></span></div>
       <div class="row"><span>Peak rate ends</span><span><input data-f="peak_end" type="time" value="${t(c.peak_end)}"></span></div>
       <div class="row"><span>I have a home battery</span><span><input data-f="battery_enabled" type="checkbox" ${c.battery_enabled ? "checked" : ""}></span></div>
+      ${n("battery_max_kw", "Battery maximum output (0 = do not limit)", "kW", 0.1)}${n("ac_draw_w", "Typical draw of one running air conditioner", "W", 50)}
+      <div class="row"><span>Battery only supplies the house in a time window</span><span><input data-f="battery_window" type="checkbox" ${c.battery_window ? "checked" : ""}></span></div>
+      <div class="row"><span>Battery supplies the house from</span><span><input data-f="battery_start" type="time" value="${t(c.battery_start)}"></span></div>
+      <div class="row"><span>Battery supplies the house until</span><span><input data-f="battery_end" type="time" value="${t(c.battery_end)}"></span></div>
       ${n("battery_roundtrip", "Battery round-trip efficiency", "%", 1)}${n("battery_reserve", "Battery reserve", "%", 1)}${n("swap_minutes", "Minimum time between switching gas and air conditioner", "min", 1)}
       <div style="margin-top:10px">Air conditioner efficiency by outside temperature<div class="sub">Pairs of "outside °C: efficiency", for example 7: 4.5, 2: 3.8, -7: 2.8. Use your unit's datasheet. Below the coldest temperature listed, gas is used.</div>
         <textarea data-f="cop_table" rows="3" style="width:100%;box-sizing:border-box;margin-top:6px;font:inherit;padding:6px;border-radius:6px;border:1px solid var(--divider-color);background:var(--secondary-background-color);color:var(--primary-text-color)">${esc(c.cop_table || "")}</textarea></div>
