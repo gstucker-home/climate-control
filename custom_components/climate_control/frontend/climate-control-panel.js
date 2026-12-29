@@ -304,7 +304,10 @@ class ClimateControlPanel extends HTMLElement {
     const acCost = sum((d) => d.ac_cost), acEq = sum((d) => d.ac_gas_equiv_cost), acHeat = sum((d) => d.ac_heat_kwh), acKwh = sum((d) => d.ac_kwh);
     const row = (a, b, tip) => `<div class="row"><span${tip ? ` title="${esc(tip)}"` : ""}>${a}</span><span>${b}</span></div>`;
     let h = `<div class="chips">${[["today", "Today"], ["yesterday", "Yesterday"], ["7", "7 days"], ["30", "30 days"]].map(([k, t]) => `<button class="chip ${P === k ? "on" : ""}" data-act="period" data-p="${k}">${t}</button>`).join("")}</div>`;
-    h += `<div class="card"><h2>Gas heating</h2>` + row("Boiler on for", `${num(sum((d) => d.boiler_hours))} h`, "How long the boiler was called for heat, measured by Climate Control (radiator heating only, not hot water).");
+    const starts = sum((d) => d.boiler_starts), hrs = sum((d) => d.boiler_hours);
+    h += `<div class="card"><h2>Gas heating</h2>` + row("Boiler on for", `${num(hrs)} h`, "How long the boiler was called for heat, measured by Climate Control (radiator heating only, not hot water).") +
+      row("Boiler starts", `${starts}`, "How many times the boiler was switched on. Many short starts suggest widening the start and stop gap in Configure → Settings.") +
+      row("Average run", starts ? `${Math.round(hrs * 60 / starts)} min` : "–", "Average time the boiler stays on each start. Longer, less frequent runs are gentler on the boiler.");
     if (u.gas_meter) {
       h += row("Gas used by the whole house", gasDays.length ? `${num(sum((d) => d.gas_kwh))} kWh · ${gbp(sum((d) => d.gas_kwh) * u.gas_price / 100)}` : "not reported yet", "From your gas meter sensor. It arrives a day late and includes hot water and cooking. Cost is the unit rate only, with no standing charge.") +
         (gasDays.length && gasDays.length < days.length ? `<div class="sub">Octopus has reported ${gasDays.length} of these ${days.length} days so far.</div>` : "");
@@ -320,6 +323,15 @@ class ClimateControlPanel extends HTMLElement {
         row("Same heat on gas would cost", gbp(acEq), "The heat delivered, divided by the boiler efficiency, at the gas price.") +
         row("Saving against gas", `<b style="color:${acEq - acCost >= 0 ? "var(--success-color,#4caf50)" : "var(--error-color,#db4437)"}">${acEq - acCost >= 0 ? "" : "−"}${gbp(Math.abs(acEq - acCost))}</b>`) + `</div>`;
     }
+    const hm = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), dd = (iso) => new Date(iso).toLocaleDateString([], { day: "numeric", month: "short" });
+    const calls = (u.calls || []).filter((c) => iso(new Date(c.start)) >= from && iso(new Date(c.start)) <= to);
+    const overs = []; calls.forEach((c) => Object.values(c.rooms).forEach((r) => { if (r.overrun != null) overs.push(r.overrun); }));
+    h += `<div class="card"><h2>Boiler calls</h2>` + (overs.length ? row("Average overrun", `${(overs.reduce((a, b) => a + b, 0) / overs.length >= 0 ? "+" : "")}${(overs.reduce((a, b) => a + b, 0) / overs.length).toFixed(1)} °C`, "How far above its target a room's temperature ended up, within half an hour of the call ending. Large overruns suggest a smaller stop gap or a shorter run.") : "") +
+      (calls.length ? calls.map((c) => {
+        const mins = c.end ? Math.max(1, Math.round((new Date(c.end) - new Date(c.start)) / 60000)) : null;
+        const lines = Object.entries(c.rooms).map(([k, r]) => `${esc(u.rooms[k] || k)}: called at ${r.start_cur ?? "–"} °C (target ${r.start_tgt ?? "–"})${c.end ? `, ended at ${r.end_cur ?? "–"} °C` : ""}${r.peak != null && c.end ? `, peaked ${r.peak} °C` : ""}${r.overrun != null ? ` (${r.overrun >= 0 ? "+" : ""}${r.overrun} over)` : c.end ? " (measuring…)" : ""}`).join("<br>");
+        return `<div class="row" style="align-items:flex-start"><span><b>${dd(c.start)} ${hm(c.start)}</b>${c.end ? " to " + hm(c.end) + ` (${mins} min)` : " (running)"}<div class="sub">${lines || "No room was calling (frost protection)"}</div></span></div>`;
+      }).join("") : `<div class="sub">No boiler calls recorded in this period yet.</div>`) + `</div>`;
     const rk = Object.keys(rooms).sort((a, b) => rooms[b] - rooms[a]);
     h += `<div class="card"><h2>Rooms calling for heat</h2>` + (rk.length ? rk.map((k) => row(esc(u.rooms[k] || k), `${num(rooms[k] / 60)} h`)).join("") : `<div class="sub">No room has called for heat in this period.</div>`) + `</div>`;
     if (u.elec_meter) h += `<div class="card"><h2>Whole-house electricity</h2>` + row("Used", days.some((d) => d.elec_kwh != null) ? `${num(sum((d) => d.elec_kwh))} kWh` : "not reported yet", "From your electricity meter sensor, for reference.") + `</div>`;

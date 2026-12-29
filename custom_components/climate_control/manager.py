@@ -322,6 +322,7 @@ class Manager:
         if self.ac_mode and self.energy_sources():
             self._unsubs.append(async_track_state_change_event(self.hass, self.energy_sources(), self._energy_changed))
         self._ticks = 0
+        self._unsubs.append(async_track_state_change_event(self.hass, [self.boiler], self._boiler_changed))
         self._unsubs.append(async_call_later(self.hass, 30, lambda _n: self._pull_meters()))
         self._unsubs.append(async_call_later(self.hass, 5, self._startup_apply))
         self._unsubs.append(async_track_time_interval(self.hass, self._tick, timedelta(minutes=1)))
@@ -521,6 +522,58 @@ class Manager:
             self.data["usage"].pop(old, None)
         self._store.async_delay_save(lambda: self.data, 2)
 
+    def _room_temps(self, key: str):
+        """(room temperature, target) as the room's first thermostat reports them now."""
+        for c in self.rooms[key]["climates"]:
+            st = self._usable(c)
+            if st is not None:
+                cur, tgt = st.attributes.get("current_temperature"), st.attributes.get("temperature")
+                return (cur if isinstance(cur, (int, float)) else None), (tgt if isinstance(tgt, (int, float)) else None)
+        return None, None
+
+    @callback
+    def _boiler_changed(self, event) -> None:
+        """Log each boiler call: when it started and stopped, and what the rooms reported at those moments."""
+        new, old = event.data.get("new_state"), event.data.get("old_state")
+        if new is None or old is None:
+            return
+        now = dt_util.utcnow()
+        calls = self.data.setdefault("calls", [])
+        if new.state == "on" and old.state == "off":
+            day = self.data.setdefault("usage", {}).setdefault(dt_util.now().date().isoformat(), {})
+            day["boiler_starts"] = day.get("boiler_starts", 0) + 1
+            rooms = {}
+            for key in self.calling_rooms():
+                cur, tgt = self._room_temps(key)
+                rooms[key] = {"start_cur": cur, "start_tgt": tgt}
+            calls.append({"start": now.isoformat(), "rooms": rooms})
+            del calls[:-100]
+        elif new.state == "off" and old.state == "on" and calls and "end" not in calls[-1]:
+            calls[-1]["end"] = now.isoformat()
+            for key, r in calls[-1]["rooms"].items():
+                cur, tgt = self._room_temps(key)
+                r.update({"end_cur": cur, "end_tgt": tgt, "peak": cur})
+        else:
+            return
+        self._store.async_delay_save(lambda: self.data, 2)
+
+    def _track_overrun(self) -> None:
+        """For half an hour after a call ends, remember the highest temperature each room reached: the overrun above its target."""
+        now = dt_util.utcnow()
+        for call in self.data.get("calls", [])[-3:]:
+            if "end" not in call or call.get("final"):
+                continue
+            end = dt_util.parse_datetime(call["end"])
+            for key, r in call["rooms"].items():
+                cur, _ = self._room_temps(key)
+                if cur is not None and (r.get("peak") is None or cur > r["peak"]):
+                    r["peak"] = cur
+            if end and now - end > timedelta(minutes=30):
+                for r in call["rooms"].values():
+                    if r.get("peak") is not None and r.get("start_tgt") is not None:
+                        r["overrun"] = round(r["peak"] - r["start_tgt"], 1)  # against the target the call was made for
+                call["final"] = True
+
     def _pull_meters(self) -> None:
         """Yesterday's gas and electricity totals from the energy sensors the user chose, filed under the day they belong to."""
         for conf, field in ((CONF_GAS_METER, "gas_kwh"), (CONF_ELEC_METER, "elec_kwh")):
@@ -549,7 +602,7 @@ class Manager:
             heat = sum(a["heat_kwh"] for a in ac.values())
             est = fit["per_hour"] * hours if fit else None
             out.append({
-                "date": date, "boiler_hours": round(hours, 2), "rooms": d.get("rooms", {}),
+                "date": date, "boiler_hours": round(hours, 2), "boiler_starts": d.get("boiler_starts", 0), "rooms": d.get("rooms", {}),
                 "gas_kwh": d.get("gas_kwh"), "elec_kwh": d.get("elec_kwh"),
                 "gas_heat_kwh_est": None if est is None else round(est, 2),
                 "gas_heat_cost_est": None if est is None else round(est * gas_p / 100, 2),
@@ -558,10 +611,11 @@ class Manager:
                 "ac_heat_kwh": round(heat, 2), "ac_gas_equiv_cost": round(heat / (eff / 100.0) * gas_p / 100, 2),
             })
         return {"days": out, "fit": fit, "gas_price": gas_p, "boiler_eff": eff, "gas_meter": bool(self.opts.get(CONF_GAS_METER)), "elec_meter": bool(self.opts.get(CONF_ELEC_METER)),
-                "rooms": {k: r["name"] for k, r in self.rooms.items()}}
+                "rooms": {k: r["name"] for k, r in self.rooms.items()}, "calls": list(reversed(self.data.get("calls", [])))[:40]}
 
     async def _tick(self, _now) -> None:
         self._record_usage()
+        self._track_overrun()
         if self._ticks % 10 == 0:
             self._pull_meters()
         self._expire_holds()
