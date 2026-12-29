@@ -11,11 +11,19 @@
           "min_off_minutes": "Minimum boiler off time",
           "off_delay_minutes": "Delay before switching off",
           "heating_mode": "Heating type"
+        },
+        "data_description": {
+          "boiler_switch": "The switch that turns your boiler on and off (for example the Shelly wired to the boiler). Climate Control switches it on when any room needs heat.",
+          "frost_temp": "The lowest temperature a room is allowed to fall to. Used by Away mode and while an air conditioner is heating a room, to stop the radiators freezing.",
+          "min_on_minutes": "Once the boiler has been switched on, it stays on for at least this many minutes. Stops it switching on and off in short bursts.",
+          "min_off_minutes": "Once the boiler has been switched off, it stays off for at least this many minutes before it can switch on again.",
+          "off_delay_minutes": "When no room needs heat any more, wait this many minutes before switching the boiler off.",
+          "heating_mode": "Boiler only: rooms are heated by the boiler. Boiler and air conditioning: Climate Control also uses air conditioners and picks whichever is cheaper to heat each room."
         }
       },
       "energy": {
-        "title": "Energy prices",
-        "description": "Used to work out whether gas or the air conditioner is cheaper for heating right now. Prices are pence per kWh. The efficiency table is 'outside °C: efficiency' pairs, for example 7: 4.5, 2: 3.8, -7: 2.8. The figures here are examples: replace them with the heating figures from your air conditioner's datasheet. Below the coldest temperature you list, the air conditioner is not used.",
+        "title": "Electricity and gas prices",
+        "description": "What you pay for gas and electricity. Used to work out whether gas or the air conditioner is cheaper for heating right now. Prices are in pence per kWh. The values shown are examples: use the ones from your own tariff.",
         "data": {
           "gas_price": "Gas price",
           "boiler_efficiency": "Boiler efficiency (how much of the gas becomes heat)",
@@ -25,18 +33,56 @@
           "night_end": "Night rate ends",
           "rate_peak": "Electricity peak rate (0 if your tariff has none)",
           "peak_start": "Peak rate starts",
-          "peak_end": "Peak rate ends",
-          "outside_sensor": "Outside temperature (a temperature sensor or a weather entity)",
-          "cop_table": "Air conditioner efficiency by outside temperature",
+          "peak_end": "Peak rate ends"
+        },
+        "data_description": {
+          "gas_price": "What you pay for gas, in pence per kWh, from your gas tariff.",
+          "boiler_efficiency": "How much of the gas energy your boiler turns into heat, as a percentage. Around 80% for an older boiler and 90% or more for a new condensing boiler.",
+          "rate_day": "Your normal (daytime) electricity price in pence per kWh.",
+          "rate_night": "Your cheap overnight electricity price in pence per kWh. It is also used to price energy from your battery, which charges overnight.",
+          "night_start": "The time your cheap night rate begins.",
+          "night_end": "The time your cheap night rate ends.",
+          "rate_peak": "A higher price some tariffs charge at busy times (for example 4pm to 7pm), in pence per kWh. Leave at 0 if your tariff has no peak rate.",
+          "peak_start": "The time the peak rate begins. Only used when a peak rate above 0 is set.",
+          "peak_end": "The time the peak rate ends. Only used when a peak rate above 0 is set."
+        }
+      },
+      "battery": {
+        "title": "Home battery",
+        "description": "Tell Climate Control about your home battery, if you have one. Electricity from a battery that charged at the cheap night rate is cheaper than the grid in the daytime, so it can make the air conditioner the better choice.",
+        "data": {
           "battery_enabled": "I have a home battery",
           "battery_soc": "Battery charge sensor (optional)",
-          "battery_max_kw": "Battery maximum output (kW, 0 = do not limit)",
           "battery_power_sensor": "Battery power sensor (watts, positive while discharging)",
-          "ac_draw_w": "Typical electrical draw of one running air conditioner (W)",
+          "battery_max_kw": "Battery maximum output (kW, 0 = do not limit)",
           "battery_roundtrip": "Battery round-trip efficiency",
-          "battery_reserve": "Battery reserve (do not count it below this charge)",
+          "battery_reserve": "Battery reserve (do not count it below this charge)"
+        },
+        "data_description": {
+          "battery_enabled": "Turn on if you have a home battery that charges at the cheap night rate. When it has charge, electricity from it counts at its cheaper price.",
+          "battery_soc": "A sensor showing how full the battery is, as a percentage. Without it the battery cannot be taken into account.",
+          "battery_power_sensor": "A sensor showing the battery's power in watts, positive while it is discharging into the house. Used to tell when the battery is already at its maximum output.",
+          "battery_max_kw": "The most power the battery can deliver, in kW (check the battery or inverter rating). When it is already giving this much, extra load such as an air conditioner comes from the grid. 0 means do not limit.",
+          "battery_roundtrip": "How much of the energy you put into the battery you get back out, as a percentage. Around 90% is typical.",
+          "battery_reserve": "Do not count the battery as available when its charge is at or below this percentage, so it keeps some for the evening."
+        }
+      },
+      "ac": {
+        "title": "Air conditioning",
+        "description": "Your air conditioners and how efficient they are. Used with the prices and battery to decide when an air conditioner is cheaper than gas.",
+        "data": {
           "ac_units": "Air conditioner units (all of them, any rooms)",
+          "outside_sensor": "Outside temperature (a temperature sensor or a weather entity)",
+          "cop_table": "Air conditioner efficiency by outside temperature",
+          "ac_draw_w": "Typical electrical draw of one running air conditioner (W)",
           "swap_minutes": "Minimum minutes between switching heating method"
+        },
+        "data_description": {
+          "ac_units": "All your air conditioners, from any rooms. They are kept separate from the radiator thermostats and never switch the boiler on.",
+          "outside_sensor": "A sensor or weather entity giving the outside temperature. The air conditioners' efficiency depends on it. A weather service works, or the air conditioner's own outdoor temperature.",
+          "cop_table": "How efficiently your air conditioner heats at different outside temperatures, from its datasheet, as pairs of 'outside °C: efficiency' (for example 7: 4.5, 2: 3.8, -7: 2.8). An efficiency of 4.5 means 1 kWh of electricity gives 4.5 kWh of heat. Colder than the lowest temperature listed, gas is used.",
+          "ac_draw_w": "How much electricity one air conditioner draws while running, in watts. Used to work out whether the battery can supply it. Replaced by the real measured figure once an air conditioner has a power sensor and has run.",
+          "swap_minutes": "After switching between gas and the air conditioner, wait at least this many minutes before switching back, so it does not flip back and forth."
         }
       }
     },
@@ -57,7 +103,9 @@
           "edit_room": "Edit a room",
           "remove_room": "Remove a room",
           "settings": "Boiler settings",
-          "energy": "Energy prices and air conditioning"
+          "energy": "Electricity and gas prices",
+          "battery": "Home battery",
+          "ac": "Air conditioning"
         }
       },
       "settings": {
@@ -69,6 +117,14 @@
           "min_off_minutes": "Minimum boiler off time",
           "off_delay_minutes": "Delay before switching off",
           "heating_mode": "Heating type"
+        },
+        "data_description": {
+          "boiler_switch": "The switch that turns your boiler on and off (for example the Shelly wired to the boiler). Climate Control switches it on when any room needs heat.",
+          "frost_temp": "The lowest temperature a room is allowed to fall to. Used by Away mode and while an air conditioner is heating a room, to stop the radiators freezing.",
+          "min_on_minutes": "Once the boiler has been switched on, it stays on for at least this many minutes. Stops it switching on and off in short bursts.",
+          "min_off_minutes": "Once the boiler has been switched off, it stays off for at least this many minutes before it can switch on again.",
+          "off_delay_minutes": "When no room needs heat any more, wait this many minutes before switching the boiler off.",
+          "heating_mode": "Boiler only: rooms are heated by the boiler. Boiler and air conditioning: Climate Control also uses air conditioners and picks whichever is cheaper to heat each room."
         }
       },
       "add_room": {
@@ -76,12 +132,18 @@
         "description": "Choose one or more thermostats for this room, for example a room stat and its radiator valves. You can name the room on the next screen.",
         "data": {
           "climates": "Thermostats"
+        },
+        "data_description": {
+          "climates": "The radiator thermostats or valves that belong to this room."
         }
       },
       "remove_room": {
         "title": "Remove a room",
         "data": {
           "remove": "Rooms to remove"
+        },
+        "data_description": {
+          "remove": "The rooms to remove. Their thermostats are not changed, they just stop being managed by Climate Control."
         }
       },
       "add_room_name": {
@@ -90,6 +152,10 @@
         "data": {
           "name": "Room name",
           "temp_sensor": "Room temperature sensor (optional)"
+        },
+        "data_description": {
+          "name": "The room's name as it appears in Climate Control.",
+          "temp_sensor": "A room temperature sensor. If set, valves that accept an outside reading (such as the Sonoff TRVZB) use it instead of their own, and it is used for the room's reading."
         }
       },
       "add_all": {
@@ -97,12 +163,18 @@
         "description": "These rooms will be added. Thermostats in the same Home Assistant area share a room:\n\n{rooms}",
         "data": {
           "confirm": "Add them"
+        },
+        "data_description": {
+          "confirm": "Tick to add all the rooms listed above."
         }
       },
       "edit_room": {
         "title": "Edit a room",
         "data": {
           "room": "Room"
+        },
+        "data_description": {
+          "room": "The room to edit."
         }
       },
       "edit_room_details": {
@@ -113,11 +185,17 @@
           "temp_sensor": "Room temperature sensor (optional)",
           "ac_climate": "Air conditioner heating this room (optional)",
           "ac_power": "Power sensor measuring this air conditioner (optional, for example a Shelly EM channel)"
+        },
+        "data_description": {
+          "climates": "The radiator thermostats or valves that belong to this room.",
+          "temp_sensor": "A room temperature sensor. If set, valves that accept an outside reading (such as the Sonoff TRVZB) use it instead of their own, and it is used for the room's reading.",
+          "ac_climate": "The air conditioner that heats and cools this room. Choose it only if this room has one.",
+          "ac_power": "A power sensor measuring this air conditioner (for example a Shelly EM channel). Lets Climate Control learn how much electricity it really uses."
         }
       },
       "energy": {
-        "title": "Energy prices",
-        "description": "Used to work out whether gas or the air conditioner is cheaper for heating right now. Prices are pence per kWh. The efficiency table is 'outside °C: efficiency' pairs, for example 7: 4.5, 2: 3.8, -7: 2.8. The figures here are examples: replace them with the heating figures from your air conditioner's datasheet. Below the coldest temperature you list, the air conditioner is not used.",
+        "title": "Electricity and gas prices",
+        "description": "What you pay for gas and electricity. Used to work out whether gas or the air conditioner is cheaper for heating right now. Prices are in pence per kWh. The values shown are examples: use the ones from your own tariff.",
         "data": {
           "gas_price": "Gas price",
           "boiler_efficiency": "Boiler efficiency (how much of the gas becomes heat)",
@@ -127,18 +205,56 @@
           "night_end": "Night rate ends",
           "rate_peak": "Electricity peak rate (0 if your tariff has none)",
           "peak_start": "Peak rate starts",
-          "peak_end": "Peak rate ends",
-          "outside_sensor": "Outside temperature (a temperature sensor or a weather entity)",
-          "cop_table": "Air conditioner efficiency by outside temperature",
+          "peak_end": "Peak rate ends"
+        },
+        "data_description": {
+          "gas_price": "What you pay for gas, in pence per kWh, from your gas tariff.",
+          "boiler_efficiency": "How much of the gas energy your boiler turns into heat, as a percentage. Around 80% for an older boiler and 90% or more for a new condensing boiler.",
+          "rate_day": "Your normal (daytime) electricity price in pence per kWh.",
+          "rate_night": "Your cheap overnight electricity price in pence per kWh. It is also used to price energy from your battery, which charges overnight.",
+          "night_start": "The time your cheap night rate begins.",
+          "night_end": "The time your cheap night rate ends.",
+          "rate_peak": "A higher price some tariffs charge at busy times (for example 4pm to 7pm), in pence per kWh. Leave at 0 if your tariff has no peak rate.",
+          "peak_start": "The time the peak rate begins. Only used when a peak rate above 0 is set.",
+          "peak_end": "The time the peak rate ends. Only used when a peak rate above 0 is set."
+        }
+      },
+      "battery": {
+        "title": "Home battery",
+        "description": "Tell Climate Control about your home battery, if you have one. Electricity from a battery that charged at the cheap night rate is cheaper than the grid in the daytime, so it can make the air conditioner the better choice.",
+        "data": {
           "battery_enabled": "I have a home battery",
           "battery_soc": "Battery charge sensor (optional)",
-          "battery_max_kw": "Battery maximum output (kW, 0 = do not limit)",
           "battery_power_sensor": "Battery power sensor (watts, positive while discharging)",
-          "ac_draw_w": "Typical electrical draw of one running air conditioner (W)",
+          "battery_max_kw": "Battery maximum output (kW, 0 = do not limit)",
           "battery_roundtrip": "Battery round-trip efficiency",
-          "battery_reserve": "Battery reserve (do not count it below this charge)",
+          "battery_reserve": "Battery reserve (do not count it below this charge)"
+        },
+        "data_description": {
+          "battery_enabled": "Turn on if you have a home battery that charges at the cheap night rate. When it has charge, electricity from it counts at its cheaper price.",
+          "battery_soc": "A sensor showing how full the battery is, as a percentage. Without it the battery cannot be taken into account.",
+          "battery_power_sensor": "A sensor showing the battery's power in watts, positive while it is discharging into the house. Used to tell when the battery is already at its maximum output.",
+          "battery_max_kw": "The most power the battery can deliver, in kW (check the battery or inverter rating). When it is already giving this much, extra load such as an air conditioner comes from the grid. 0 means do not limit.",
+          "battery_roundtrip": "How much of the energy you put into the battery you get back out, as a percentage. Around 90% is typical.",
+          "battery_reserve": "Do not count the battery as available when its charge is at or below this percentage, so it keeps some for the evening."
+        }
+      },
+      "ac": {
+        "title": "Air conditioning",
+        "description": "Your air conditioners and how efficient they are. Used with the prices and battery to decide when an air conditioner is cheaper than gas.",
+        "data": {
           "ac_units": "Air conditioner units (all of them, any rooms)",
+          "outside_sensor": "Outside temperature (a temperature sensor or a weather entity)",
+          "cop_table": "Air conditioner efficiency by outside temperature",
+          "ac_draw_w": "Typical electrical draw of one running air conditioner (W)",
           "swap_minutes": "Minimum minutes between switching heating method"
+        },
+        "data_description": {
+          "ac_units": "All your air conditioners, from any rooms. They are kept separate from the radiator thermostats and never switch the boiler on.",
+          "outside_sensor": "A sensor or weather entity giving the outside temperature. The air conditioners' efficiency depends on it. A weather service works, or the air conditioner's own outdoor temperature.",
+          "cop_table": "How efficiently your air conditioner heats at different outside temperatures, from its datasheet, as pairs of 'outside °C: efficiency' (for example 7: 4.5, 2: 3.8, -7: 2.8). An efficiency of 4.5 means 1 kWh of electricity gives 4.5 kWh of heat. Colder than the lowest temperature listed, gas is used.",
+          "ac_draw_w": "How much electricity one air conditioner draws while running, in watts. Used to work out whether the battery can supply it. Replaced by the real measured figure once an air conditioner has a power sensor and has run.",
+          "swap_minutes": "After switching between gas and the air conditioner, wait at least this many minutes before switching back, so it does not flip back and forth."
         }
       }
     },

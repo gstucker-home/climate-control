@@ -238,7 +238,7 @@ class Manager:
 
     @callback
     def _energy_changed(self, _event) -> None:
-        self.hass.async_create_task(self._reapply_ac())
+        self.hass.async_create_background_task(self._reapply_ac(), "climate_control_reapply_ac")
 
     async def _reapply_ac(self) -> None:
         for key, r in self.rooms.items():
@@ -423,7 +423,7 @@ class Manager:
 
     @callback
     def _sensor_changed(self, _event) -> None:
-        self.hass.async_create_task(self._push_external())
+        self.hass.async_create_background_task(self._push_external(), "climate_control_push_external")
 
     async def _push_external(self, refresh: bool = False) -> None:
         """Feed a room's temperature sensor to valves that accept an external reading."""
@@ -473,7 +473,8 @@ class Manager:
     def evaluate_boiler(self) -> None:
         if self._boiler_task and not self._boiler_task.done():
             self._boiler_task.cancel()
-        self._boiler_task = self.hass.async_create_task(self._boiler_run())
+        # a background task: the boiler waits (off delay, minimum on time) can last minutes and must not hold up Home Assistant starting
+        self._boiler_task = self.hass.async_create_background_task(self._boiler_run(), "climate_control_boiler")
 
     def _remaining(self, minutes_key: str) -> float:
         st = self.hass.states.get(self.boiler)

@@ -9,6 +9,8 @@ const hue = (t) => 220 - ((Math.max(5, Math.min(25, t)) - 5) / 20) * 200;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
+const FIELD_TIPS = {"gas_price": "What you pay for gas, in pence per kWh, from your gas tariff.", "boiler_efficiency": "How much of the gas energy your boiler turns into heat, as a percentage. Around 80% for an older boiler and 90% or more for a new condensing boiler.", "rate_day": "Your normal (daytime) electricity price in pence per kWh.", "rate_night": "Your cheap overnight electricity price in pence per kWh. It is also used to price energy from your battery, which charges overnight.", "night_start": "The time your cheap night rate begins.", "night_end": "The time your cheap night rate ends.", "rate_peak": "A higher price some tariffs charge at busy times (for example 4pm to 7pm), in pence per kWh. Leave at 0 if your tariff has no peak rate.", "peak_start": "The time the peak rate begins. Only used when a peak rate above 0 is set.", "peak_end": "The time the peak rate ends. Only used when a peak rate above 0 is set.", "battery_enabled": "Turn on if you have a home battery that charges at the cheap night rate. When it has charge, electricity from it counts at its cheaper price.", "battery_max_kw": "The most power the battery can deliver, in kW (check the battery or inverter rating). When it is already giving this much, extra load such as an air conditioner comes from the grid. 0 means do not limit.", "battery_roundtrip": "How much of the energy you put into the battery you get back out, as a percentage. Around 90% is typical.", "battery_reserve": "Do not count the battery as available when its charge is at or below this percentage, so it keeps some for the evening.", "ac_draw_w": "How much electricity one air conditioner draws while running, in watts. Used to work out whether the battery can supply it. Replaced by the real measured figure once an air conditioner has a power sensor and has run.", "swap_minutes": "After switching between gas and the air conditioner, wait at least this many minutes before switching back, so it does not flip back and forth.", "cop_table": "How efficiently your air conditioner heats at different outside temperatures, from its datasheet, as pairs of 'outside °C: efficiency' (for example 7: 4.5, 2: 3.8, -7: 2.8). An efficiency of 4.5 means 1 kWh of electricity gives 4.5 kWh of heat. Colder than the lowest temperature listed, gas is used.", "battery_soc": "A sensor showing how full the battery is, as a percentage. Without it the battery cannot be taken into account.", "battery_power_sensor": "A sensor showing the battery's power in watts, positive while it is discharging into the house. Used to tell when the battery is already at its maximum output.", "outside_sensor": "A sensor or weather entity giving the outside temperature. The air conditioners' efficiency depends on it. A weather service works, or the air conditioner's own outdoor temperature.", "ac_units": "All your air conditioners, from any rooms. They are kept separate from the radiator thermostats and never switch the boiler on."};
+
 function segments(steps, day) {
   const i = DAYS.indexOf(day);
   const list = (steps[day] || []).slice().sort((a, b) => mins(a.start) - mins(b.start));
@@ -183,8 +185,8 @@ class ClimateControlPanel extends HTMLElement {
         const boiler = (this._st(d.boiler) || {}).state;
         const np = (this._pending || []).length;
         top.innerHTML = (np ? `<div class="card" style="border-color:var(--primary-color)"><div class="row"><span>${np} new thermostat room${np > 1 ? "s" : ""} found</span><button class="bt on" data-act="tab" data-t="settings">Review</button></div></div>` : "") + (away ? `<div class="banner">✈ <b>Away mode is on.</b> Thermostats are held at the frost temperature (${d.frost} °C) and the boiler only runs for frost protection. Controls are locked until Away mode is switched off.</div>` : "") +
-          `<div class="card"><h2>Boiler</h2><div class="row"><span>Away mode (frost protection only)</span><button class="sw ${away ? "on" : ""}" data-act="flag" data-e="${d.away_entity}"></button></div>` +
-          (d.cooling_entity ? `<div class="row"><span>Cooling mode<div class="sub">On: no room is heated and the air conditioners cool (rooms with a "Cools above" limit). Off: heating as normal, no cooling.</div></span><button class="sw ${(this._st(d.cooling_entity) || {}).state === "on" ? "on" : ""}" data-act="flag" data-e="${d.cooling_entity}"></button></div>` : "") +
+          `<div class="card"><h2>Boiler</h2><div class="row"><span title="Holds every room at the frost temperature and turns the air conditioners off, so the boiler only runs to stop the house freezing. Controls are locked until Away mode is switched off.">Away mode (frost protection only)</span><button class="sw ${away ? "on" : ""}" data-act="flag" data-e="${d.away_entity}"></button></div>` +
+          (d.cooling_entity ? `<div class="row"><span>Cooling mode<div class="sub">On: no room is heated and the air conditioners follow their cooling schedules. Off: heating as normal, no cooling.</div></span><button class="sw ${(this._st(d.cooling_entity) || {}).state === "on" ? "on" : ""}" data-act="flag" data-e="${d.cooling_entity}"></button></div>` : "") +
           `<div class="row"><span>Boiler heating call</span><span>${boiler === "on" ? DOT.o + " On" : DOT.w + " Off"}</span></div>` +
           `<div class="row"><span>Heat demand</span><span>${dem ? DOT.o + " Yes" : DOT.w + " No"}</span></div>` +
           (d.energy ? `<div class="row"><span>Cheapest heat right now</span><span>${d.energy.cheapest === "ac" ? "Air conditioner" : "Gas"}</span></div>` : "") + `</div>`;
@@ -196,13 +198,13 @@ class ClimateControlPanel extends HTMLElement {
           const ms = x.r.method_entity ? this._st(x.r.method_entity) : null, ac = x.r.ac ? this._st(x.r.ac) : null;
           const acLine = (ms ? `Heating with: <b>${esc(ms.state)}</b>` : "") + (ac ? `<br>Air conditioner: ${ac.state === "off" ? "off" : (ac.attributes.current_temperature ?? "–") + " °C → " + (ac.attributes.temperature ?? "–") + " °C" + (ac.attributes.hvac_action ? ", " + esc(ac.attributes.hvac_action) : "")}` : "") + (x.r.ac_power && this._ok(x.r.ac_power) ? `<br>Electricity use: ${this._st(x.r.ac_power).state} W` : "");
           const coolOn = d.cooling_entity && (this._st(d.cooling_entity) || {}).state === "on";
-          const modeLine = x.r.ac && d.cooling_entity ? `<br><span class="sub">Mode (applies to the whole house):</span> <button class="bt ${coolOn ? "" : "on"}" data-m="heat">Heat</button> <button class="bt ${coolOn ? "on" : ""}" data-m="cool">Cool</button>` : "";
+          const modeLine = x.r.ac && d.cooling_entity ? `<br><span class="sub">Mode (applies to the whole house):</span> <button class="bt ${coolOn ? "" : "on"}" data-m="heat" title="Normal heating: the heating schedule runs, gas or the air conditioner, and nothing cools.">Heat</button> <button class="bt ${coolOn ? "on" : ""}" data-m="cool" title="Cooling for the whole house: no room is heated, and the air conditioners follow their cooling schedules.">Cool</button>` : "";
           const coolLine = modeLine;
           oth.innerHTML = (acLine ? acLine + coolLine + "<br>" : "") + x.r.climates.slice(1).map((c) => { const st = this._st(c), a = st ? st.attributes : {}; return st ? `${esc(a.friendly_name || c)}: ${a.current_temperature ?? "–"} °C → ${a.temperature ?? "–"} °C` : ""; }).join("<br>") + (x.r.sensor && this._ok(x.r.sensor) ? `<br>Room sensor: ${this._st(x.r.sensor).state} °C` : "");
           oth.querySelectorAll("button[data-m]").forEach((btn) => btn.onclick = async () => {
             const toCool = btn.dataset.m === "cool";
             if (toCool === coolOn) return;
-            if (toCool && !window.confirm("Switch the whole house to COOLING?\n\nHeating stops in every room (radiator valves are held at frost) and the air conditioners cool rooms that have a 'Cools above' limit.")) return;
+            if (toCool && !window.confirm("Switch the whole house to COOLING?\n\nHeating stops in every room (radiator valves are held at frost) and the air conditioners follow their cooling schedules.")) return;
             await this._hass.callService("switch", toCool ? "turn_on" : "turn_off", {}, { entity_id: d.cooling_entity });
           });
         });
@@ -219,7 +221,7 @@ class ClimateControlPanel extends HTMLElement {
     let h = `<div class="chips">${d.rooms.map((x) => `<button class="chip ${x.key === e.room ? "on" : ""}" data-act="room" data-k="${x.key}">${esc(x.name)}</button>`).join("")}</div>`;
     const cool = e.kind === "cool";
     if (r.ac && d.cooling_entity) h += `<div class="chips"><button class="chip ${cool ? "" : "on"}" data-act="kind" data-k="heat">Heating schedule</button><button class="chip ${cool ? "on" : ""}" data-act="kind" data-k="cool">Cooling schedule</button></div><div class="sub" style="margin:-4px 0 8px">${cool ? "Used only in Cooling mode. The air conditioner holds each temperature until the next step. Set a step to 0 for off, and an empty gap also means off." : "Used in Heating mode."}</div>`;
-    h += `<div class="card"><div class="row"><span><b>${esc(r.name)}</b><div class="sub">${ha ? "Following this schedule" : "Schedule not active: the thermostat follows its own programme"}${sp ? ` · now ${sp.state} °C` : ""}</div></span><span style="display:flex;gap:16px;align-items:center"><span class="sub">Enabled</span><button class="sw ${en ? "on" : ""}" data-act="flag" data-e="${r.enabled_entity}"></button><span class="sub">Use this schedule</span><button class="sw ${ha ? "on" : ""}" data-act="flag" data-e="${r.ha_entity}"></button></span></div></div>`;
+    h += `<div class="card"><div class="row"><span><b>${esc(r.name)}</b><div class="sub">${ha ? "Following this schedule" : "Schedule not active: the thermostat follows its own programme"}${sp ? ` · now ${sp.state} °C` : ""}</div></span><span style="display:flex;gap:16px;align-items:center"><span class="sub" title="Switch the whole room off or on. Off: its thermostats and air conditioner are turned off, and the room is not heated or cooled.">Enabled</span><button class="sw ${en ? "on" : ""}" data-act="flag" data-e="${r.enabled_entity}"></button><span class="sub" title="On: Climate Control runs this room from the schedule on this tab. Off: the thermostat follows its own programme (for example Wiser) and Climate Control leaves it alone.">Use this schedule</span><button class="sw ${ha ? "on" : ""}" data-act="flag" data-e="${r.ha_entity}"></button></span></div></div>`;
     h += `<div class="card"><div class="week">`;
     DAYS.forEach((day) => {
       h += `<div>${DN[day]}</div><div class="bar ${e.day === day ? "sel" : ""}" data-act="day" data-d="${day}">${segments(e.steps, day).map((s) => `<div class="seg" style="left:${(s.from / 14.4).toFixed(2)}%;width:${((s.to - s.from) / 14.4).toFixed(2)}%;background:hsl(${hue(s.temp)},60%,38%)">${s.to - s.from > 80 ? (s.temp === 0 ? "Off" : s.temp) : ""}</div>`).join("")}</div>`;
@@ -379,22 +381,25 @@ class ClimateControlPanel extends HTMLElement {
   }
 
   _energyForm() {
-    const c = this._data.energy_cfg || {}, n = (k, label, unit, step) => `<div class="row"><span>${label}</span><span><input data-f="${k}" type="number" step="${step}" value="${esc(String(c[k] ?? ""))}" style="width:90px"> ${unit}</span></div>`;
-    const t = (v) => esc(String(v || "").slice(0, 5));
-    return `<div class="card"><h2>Edit prices</h2>
-      <div class="sub" style="margin-bottom:6px">Prices are in pence per kWh. Saving reloads Climate Control for a few seconds.</div>
+    const c = this._data.energy_cfg || {}, tip = (k) => esc(FIELD_TIPS[k] || ""), lab = (k, label) => `<span title="${tip(k)}">${label} <span style="opacity:.55;cursor:help">ⓘ</span></span>`;
+    const n = (k, label, unit, step) => `<div class="row">${lab(k, label)}<span><input data-f="${k}" type="number" step="${step}" value="${esc(String(c[k] ?? ""))}" style="width:90px" title="${tip(k)}"> ${unit}</span></div>`;
+    const tm = (k, label) => `<div class="row">${lab(k, label)}<span><input data-f="${k}" type="time" value="${esc(String(c[k] || "").slice(0, 5))}" title="${tip(k)}"></span></div>`;
+    const h3 = (x) => `<div style="margin:14px 0 4px;font-weight:600;border-top:1px solid var(--divider-color);padding-top:10px">${x}</div>`;
+    return `<div class="card"><h2>Edit prices and settings</h2>
+      <div class="sub" style="margin-bottom:6px">Hover over a setting (or its ⓘ) for what it means. Saving reloads Climate Control for a few seconds.</div>
+      ${h3("Electricity and gas prices")}<div class="sub">Pence per kWh, from your tariffs.</div>
       ${n("gas_price", "Gas price", "p/kWh", 0.01)}${n("boiler_efficiency", "Boiler efficiency", "%", 1)}${n("rate_day", "Electricity day rate", "p/kWh", 0.01)}${n("rate_night", "Electricity night rate", "p/kWh", 0.01)}
-      <div class="row"><span>Night rate starts</span><span><input data-f="night_start" type="time" value="${t(c.night_start)}"></span></div>
-      <div class="row"><span>Night rate ends</span><span><input data-f="night_end" type="time" value="${t(c.night_end)}"></span></div>
-      ${n("rate_peak", "Electricity peak rate (0 = tariff has none)", "p/kWh", 0.01)}
-      <div class="row"><span>Peak rate starts</span><span><input data-f="peak_start" type="time" value="${t(c.peak_start)}"></span></div>
-      <div class="row"><span>Peak rate ends</span><span><input data-f="peak_end" type="time" value="${t(c.peak_end)}"></span></div>
-      <div class="row"><span>I have a home battery</span><span><input data-f="battery_enabled" type="checkbox" ${c.battery_enabled ? "checked" : ""}></span></div>
-      ${n("battery_max_kw", "Battery maximum output (0 = do not limit)", "kW", 0.1)}${n("ac_draw_w", "Typical draw of one running air conditioner", "W", 50)}
-      ${n("battery_roundtrip", "Battery round-trip efficiency", "%", 1)}${n("battery_reserve", "Battery reserve", "%", 1)}${n("swap_minutes", "Minimum time between switching gas and air conditioner", "min", 1)}
-      <div style="margin-top:10px">Air conditioner efficiency by outside temperature<div class="sub">Pairs of "outside °C: efficiency", for example 7: 4.5, 2: 3.8, -7: 2.8. Use your unit's datasheet. Below the coldest temperature listed, gas is used.</div>
-        <textarea data-f="cop_table" rows="3" style="width:100%;box-sizing:border-box;margin-top:6px;font:inherit;padding:6px;border-radius:6px;border:1px solid var(--divider-color);background:var(--secondary-background-color);color:var(--primary-text-color)">${esc(c.cop_table || "")}</textarea></div>
-      <div class="sub" style="margin-top:8px">The outside temperature sensor and battery charge sensor are set under the gear icon, Energy prices and air conditioning.</div>
+      ${tm("night_start", "Night rate starts")}${tm("night_end", "Night rate ends")}
+      ${n("rate_peak", "Electricity peak rate (0 = none)", "p/kWh", 0.01)}${tm("peak_start", "Peak rate starts")}${tm("peak_end", "Peak rate ends")}
+      ${h3("Home battery")}
+      <div class="row">${lab("battery_enabled", "I have a home battery")}<span><input data-f="battery_enabled" type="checkbox" title="${tip("battery_enabled")}" ${c.battery_enabled ? "checked" : ""}></span></div>
+      ${n("battery_max_kw", "Battery maximum output (0 = no limit)", "kW", 0.1)}${n("battery_roundtrip", "Battery round-trip efficiency", "%", 1)}${n("battery_reserve", "Battery reserve", "%", 1)}
+      <div class="sub" style="margin-top:6px" title="${tip("battery_soc")}">The battery charge and battery power sensors are set under Configure, Home battery.</div>
+      ${h3("Air conditioning")}
+      ${n("ac_draw_w", "Typical draw of one running air conditioner", "W", 50)}${n("swap_minutes", "Minimum time between switching gas and air conditioner", "min", 1)}
+      <div style="margin-top:8px">${lab("cop_table", "Air conditioner efficiency by outside temperature")}<div class="sub">Pairs of "outside °C: efficiency", for example 7: 4.5, 2: 3.8, -7: 2.8. Use your unit's datasheet. Below the coldest temperature listed, gas is used.</div>
+        <textarea data-f="cop_table" rows="3" title="${tip("cop_table")}" style="width:100%;box-sizing:border-box;margin-top:6px;font:inherit;padding:6px;border-radius:6px;border:1px solid var(--divider-color);background:var(--secondary-background-color);color:var(--primary-text-color)">${esc(c.cop_table || "")}</textarea></div>
+      <div class="sub" style="margin-top:6px" title="${tip("outside_sensor")}">The air conditioners and the outside temperature sensor are set under Configure, Air conditioning.</div>
       <div style="display:flex;gap:8px;margin-top:12px"><button class="bt on" data-act="esave">Save</button><button class="bt" data-act="ecancel">Cancel</button></div></div>`;
   }
 
