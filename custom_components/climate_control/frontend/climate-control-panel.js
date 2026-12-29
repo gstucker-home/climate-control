@@ -203,10 +203,17 @@ class ClimateControlPanel extends HTMLElement {
         if (this.shadowRoot.activeElement && this.shadowRoot.activeElement.tagName === "SELECT") return;  // do not redraw under an open dropdown
         const body = m.querySelector(".mbody");
         body.innerHTML = (c.away ? `<div class="banner">✈ Away mode is on. Changes are locked until Away mode is switched off.</div>` : "") +
+          (x.r.ac && d.cooling_entity ? `<div class="row"><span>Mode<div class="sub">Applies to the whole house. Cooling stops all heating in every room.</div></span><span><button class="bt ${c.coolOn ? "" : "on"}" data-md="heat" title="Normal heating: the heating schedules run, gas or the air conditioner, and nothing cools.">Heating</button> <button class="bt ${c.coolOn ? "on" : ""}" data-md="cool" title="Cooling: no room is heated (radiator valves held at frost) and the air conditioners follow their cooling schedules.">Cooling</button></span></div>` : "") +
           `<div class="row"><span>Room enabled</span><button class="bt ${c.en ? "on" : ""}" data-act="flag" data-e="${x.r.enabled_entity}">${c.en ? "Enabled" : "Switched off"}</button></div>` +
           (c.srcLine && !c.coolOn ? `<div style="margin:8px 0">${c.srcLine}</div>` : "") +
           `<div style="margin:8px 0">${c.presetLine}</div>` +
           "";
+        body.querySelectorAll("button[data-md]").forEach((btn) => btn.onclick = async () => {
+          const toCool = btn.dataset.md === "cool";
+          if (toCool === !!c.coolOn) return;
+          if (toCool && !window.confirm("Switch the whole house to COOLING?\n\nHeating stops in every room (radiator valves are held at frost) and the air conditioners follow their cooling schedules.")) return;
+          await this._hass.callService("switch", toCool ? "turn_on" : "turn_off", {}, { entity_id: d.cooling_entity });
+        });
         body.querySelectorAll("select.presel").forEach((sel) => sel.onchange = async () => {
           const v = sel.value; sel.value = "";
           if (!v) return;
