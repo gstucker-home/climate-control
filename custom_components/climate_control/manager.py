@@ -504,7 +504,9 @@ class Manager:
             if boiler_running and r.get("rad_watts") and any(c in self._calling for c in r["climates"]):
                 watts = usage.radiator_output(float(r["rad_watts"]), flow, drop, self._room_temps(key)[0])
                 heat = day.setdefault("room_heat", {})
-                heat[key] = heat.get(key, 0.0) + watts / 60000.0  # kWh in this minute
+                kwh_heat = watts / 60000.0  # kWh in this minute
+                heat[key] = heat.get(key, 0.0) + kwh_heat
+                self._add_ac_equivalent(day, key, kwh_heat)
             if any((self._usable(c) or _Dummy).attributes.get("hvac_action") == "heating" for c in r["climates"]):
                 rooms[key] = rooms.get(key, 0) + 1
         if self.ac_mode:
@@ -580,6 +582,25 @@ class Manager:
                         r["overrun"] = round(r["peak"] - r["start_tgt"], 1)  # against the target the call was made for
                 call["final"] = True
 
+    def _add_ac_equivalent(self, day: dict, key: str, heat_kwh: float) -> None:
+        """What an air conditioner would have used for the same heat right now: electricity (kWh) and its cost (pence).
+        Below the coldest point of the efficiency table the air conditioner is not used, so the gas cost is counted instead."""
+        if CONF_RATE_DAY not in self.opts:
+            return
+        profiles = self.opts.get(CONF_AC_PROFILES) or {}
+        table_text = next((p.get(CONF_COP_TABLE) for p in profiles.values() if p.get(CONF_COP_TABLE)), None) or self.opts.get(CONF_COP_TABLE) or DEFAULTS.get(CONF_COP_TABLE)
+        try:
+            cop = cost.cop_at(cost.parse_cop_table(table_text), self._number(self.opts.get(CONF_OUTSIDE)))
+        except (ValueError, TypeError):
+            return
+        eq = day.setdefault("room_ac_eq", {}).setdefault(key, {"kwh": 0.0, "cost_p": 0.0})
+        if cop:
+            price = cost.electric_price(dt_util.now(), {**DEFAULTS, **self.opts}, self._number(self.opts.get(CONF_BATTERY_SOC)), self._watts(self.opts.get(CONF_BATTERY_PSENSOR)), 0.0)[0]
+            eq["kwh"] += heat_kwh / cop
+            eq["cost_p"] += heat_kwh / cop * price
+        else:
+            eq["cost_p"] += heat_kwh / (float(self.opts.get(CONF_BOILER_EFF, DEFAULTS[CONF_BOILER_EFF])) / 100.0) * float(self.opts.get(CONF_GAS_PRICE, DEFAULTS[CONF_GAS_PRICE]))
+
     def _pull_meters(self) -> None:
         """Yesterday's gas and electricity totals from the energy sensors the user chose, filed under the day they belong to."""
         for conf, field in ((CONF_GAS_METER, "gas_kwh"), (CONF_ELEC_METER, "elec_kwh")):
@@ -608,7 +629,7 @@ class Manager:
             heat = sum(a["heat_kwh"] for a in ac.values())
             est = fit["per_hour"] * hours if fit else None
             out.append({
-                "date": date, "room_heat": {k: round(v, 3) for k, v in d.get("room_heat", {}).items()}, "boiler_hours": round(hours, 2), "boiler_starts": d.get("boiler_starts", 0), "rooms": d.get("rooms", {}),
+                "date": date, "room_heat": {k: round(v, 3) for k, v in d.get("room_heat", {}).items()}, "room_ac_eq": {k: {"kwh": round(v["kwh"], 3), "cost": round(v["cost_p"] / 100, 3)} for k, v in d.get("room_ac_eq", {}).items()}, "boiler_hours": round(hours, 2), "boiler_starts": d.get("boiler_starts", 0), "rooms": d.get("rooms", {}),
                 "gas_kwh": d.get("gas_kwh"), "elec_kwh": d.get("elec_kwh"),
                 "gas_heat_kwh_est": None if est is None else round(est, 2),
                 "gas_heat_cost_est": None if est is None else round(est * gas_p / 100, 2),

@@ -310,7 +310,7 @@ class ClimateControlPanel extends HTMLElement {
       row("Average run", starts ? `${Math.round(hrs * 60 / starts)} min` : "–", "Average time the boiler stays on each start. Longer, less frequent runs are gentler on the boiler.");
     if (u.gas_meter) {
       h += row("Gas used by the whole house", gasDays.length ? `${num(sum((d) => d.gas_kwh))} kWh · ${gbp(sum((d) => d.gas_kwh) * u.gas_price / 100)}` : "not reported yet", "From your gas meter sensor. It arrives a day late and includes hot water and cooking. Cost is the unit rate only, with no standing charge.") +
-        (gasDays.length && gasDays.length < days.length ? `<div class="sub">Octopus has reported ${gasDays.length} of these ${days.length} days so far.</div>` : "");
+        (gasDays.length && gasDays.length < days.length ? `<div class="sub">Your supplier data covers ${gasDays.length} of these ${days.length} days so far.</div>` : "");
     } else h += `<div class="sub">Add your gas sensor under Configure → Energy usage sensors to see gas use here.</div>`;
     h += row("Estimated gas for heating", estDays.length ? `${num(sum((d) => d.gas_heat_kwh_est))} kWh · ${gbp(sum((d) => d.gas_heat_cost_est))}` : "learning…", "Worked out from the boiler's run time. Needs about a week of days that have both boiler hours and a gas figure, with different amounts of heating, before it can be learned.");
     const both = days.filter((d) => d.gas_heat_kwh_est > 0 && Object.values(d.room_heat || {}).some((v) => v > 0));
@@ -338,6 +338,30 @@ class ClimateControlPanel extends HTMLElement {
       }).join("") : `<div class="sub">No boiler calls recorded in this period yet.</div>`) + `</div>`;
     const heatK = {}; days.forEach((d) => Object.entries(d.room_heat || {}).forEach(([k, v]) => { heatK[k] = (heatK[k] || 0) + v; }));
     const gasOf = (heat) => heat / (u.boiler_eff / 100);
+    const PAL = ["#4e9fe5", "#f2a33a", "#6cc070", "#d95d7c", "#9a7fd1", "#3cc4b8", "#e0d04a", "#a5826a"], colorOf = {};
+    Object.keys(u.rooms).forEach((k, i) => { colorOf[k] = PAL[i % PAL.length]; });
+    const roomGas = Object.entries(heatK).map(([k, v]) => [k, gasOf(v)]).sort((a, b) => b[1] - a[1]), totalGas = roomGas.reduce((t, r) => t + r[1], 0);
+    if (roomGas.length && totalGas > 0) {
+      h += `<div class="card"><h2>Gas by room</h2><div class="sub" style="margin-bottom:6px">Estimated from each room's radiator output and how long it called for heat.</div>` +
+        roomGas.map(([k, g]) => `<div style="margin:6px 0"><div class="row" style="border:0;padding:0"><span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${colorOf[k]};margin-right:6px"></span>${esc(u.rooms[k] || k)}</span><span>${num(g, 1)} kWh · ${gbp(g * u.gas_price / 100)} · ${Math.round(g / totalGas * 100)}%</span></div><div style="height:8px;border-radius:4px;background:var(--divider-color,#333)"><div style="height:8px;border-radius:4px;width:${(g / roomGas[0][1] * 100).toFixed(1)}%;background:${colorOf[k]}"></div></div></div>`).join("");
+      const dd2 = days.filter((d) => Object.values(d.room_heat || {}).some((v) => v > 0)).slice().reverse();
+      if (dd2.length > 1) {
+        const tot = (d) => Object.values(d.room_heat).reduce((a, b) => a + b, 0), mx = Math.max(...dd2.map(tot));
+        h += `<div class="sub" style="margin:12px 0 4px">Per day (kWh of gas)</div><div style="display:flex;align-items:flex-end;gap:3px;height:110px">` +
+          dd2.map((d) => `<div title="${esc(d.date)}: ${num(gasOf(tot(d)), 1)} kWh" style="flex:1;height:${(tot(d) / mx * 100).toFixed(1)}%;display:flex;flex-direction:column-reverse;border-radius:2px;overflow:hidden">${Object.entries(d.room_heat).filter(([, v]) => v > 0).map(([k, v]) => `<div title="${esc(u.rooms[k] || k)}: ${num(gasOf(v), 1)} kWh" style="height:${(v / tot(d) * 100).toFixed(1)}%;background:${colorOf[k]}"></div>`).join("")}</div>`).join("") +
+          `</div><div class="row" style="border:0;padding:2px 0"><span class="sub">${esc(dd2[0].date)}</span><span class="sub">${esc(dd2[dd2.length - 1].date)}</span></div>`;
+      }
+      h += `</div>`;
+    }
+    const eqRooms = {}; days.forEach((d) => Object.entries(d.room_ac_eq || {}).forEach(([k, v]) => { const t = eqRooms[k] || (eqRooms[k] = { cost: 0, kwh: 0, n: 0 }); t.cost += v.cost; t.kwh += v.kwh; if ((d.room_heat || {})[k] > 0) t.n += 1; }));
+    const eqKeys = Object.keys(eqRooms).filter((k) => heatK[k] > 0).sort((a, b) => (gasOf(heatK[b]) * u.gas_price / 100 - eqRooms[b].cost) - (gasOf(heatK[a]) * u.gas_price / 100 - eqRooms[a].cost));
+    if (eqKeys.length) {
+      const per = (x, n) => gbp(x / Math.max(n, 1));
+      h += `<div class="card"><h2>If you had air conditioning</h2><div class="sub" style="margin-bottom:4px">What the same heat would cost with an air conditioner in each room, against the gas it used. Per day, averaged over the days the room called for heat.</div>` +
+        eqKeys.map((k) => { const g = gasOf(heatK[k]) * u.gas_price / 100, a = eqRooms[k].cost, n = eqRooms[k].n, sv = g - a;
+          return row(esc(u.rooms[k] || k), `gas ${per(g, n)} · AC ${per(a, n)} · <b style="color:${sv >= 0 ? "var(--success-color,#4caf50)" : "var(--error-color,#db4437)"}">${sv >= 0 ? "save " : "costs "}${per(Math.abs(sv), n)}/day</b>`, `Over ${n} day(s): gas ${gbp(g)}, air conditioner ${gbp(a)} using about ${num(eqRooms[k].kwh, 1)} kWh of electricity.`); }).join("") +
+        `<div class="sub" style="margin-top:6px">Assumes the efficiency (COP) table, the electricity price in force at the time (day, night, peak or battery) and the outside temperature. The COP table is still a placeholder, so treat this as a guide.</div></div>`;
+    }
     const rk = Object.keys(rooms).sort((a, b) => rooms[b] - rooms[a]);
     h += `<div class="card"><h2>Rooms calling for heat</h2>` + (rk.length ? rk.map((k) => row(esc(u.rooms[k] || k), `${num(rooms[k] / 60)} h${heatK[k] ? ` · ${num(heatK[k], 1)} kWh heat · ${num(gasOf(heatK[k]), 1)} kWh gas · ${gbp(gasOf(heatK[k]) * u.gas_price / 100)}` : ""}`, heatK[k] ? "Heat is estimated from the room's radiator rating, the boiler flow temperature and the room temperature. Gas is that heat divided by the boiler efficiency, at the unit rate. Estimates, not measurements." : "")).join("") + (Object.keys(heatK).length > 1 ? row("<b>All rooms</b>", `${num(Object.values(heatK).reduce((a, b) => a + b, 0), 1)} kWh heat · ${num(gasOf(Object.values(heatK).reduce((a, b) => a + b, 0)), 1)} kWh gas · ${gbp(gasOf(Object.values(heatK).reduce((a, b) => a + b, 0)) * u.gas_price / 100)}`, "Rooms with a radiator output entered, added together.") : "") : `<div class="sub">No room has called for heat in this period.</div>`) + `</div>`;
     if (u.elec_meter) h += `<div class="card"><h2>Whole-house electricity</h2>` + row("Used", days.some((d) => d.elec_kwh != null) ? `${num(sum((d) => d.elec_kwh))} kWh` : "not reported yet", "From your electricity meter sensor, for reference.") + `</div>`;

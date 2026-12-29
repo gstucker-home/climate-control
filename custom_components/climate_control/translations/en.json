@@ -318,7 +318,7 @@
       },
       "usage": {
         "title": "Energy usage sensors",
-        "description": "Sensors that report how much gas and electricity the whole house used yesterday, in kWh (for example from the Octopus Energy integration, the 'previous accumulative consumption' sensors). Climate Control uses them for the daily figures on the Usage tab. Both are optional.",
+        "description": "Sensors that report how much gas and electricity the whole house used yesterday, in kWh (for example the previous-day consumption sensors from your energy supplier's Home Assistant integration, or a smart meter). Climate Control uses them for the daily figures on the Usage tab. Both are optional.",
         "data": {
           "gas_meter_sensor": "Gas used yesterday (kWh)",
           "electricity_meter_sensor": "Electricity used yesterday (kWh)"
