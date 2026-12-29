@@ -192,7 +192,7 @@ class ClimateControlPanel extends HTMLElement {
           (away ? `<div class="banner">✈ <b>Away mode is on.</b> ${cool ? "The air conditioners are off and the radiator valves are held at the frost temperature" : `Thermostats are held at the frost temperature (${d.frost} °C) and the boiler only runs for frost protection`}. Controls are locked until Away mode is switched off.</div>` : "") +
           `<div class="card"><h2>House</h2>${modeBtns}${awayRow}</div>` +
           (cool ? `<div class="card"><h2>Cooling</h2><div class="sub">The air conditioners follow each room's cooling schedule. Rooms without an air conditioner are hidden while cooling.</div></div>`
-            : `<div class="card"><h2>Heating</h2><div class="row"><span>Boiler heating call<div class="sub">${calling.length ? "Calling for heat: " + calling.map(esc).join(", ") : boiler === "on" ? "No room is calling now. The boiler is finishing its minimum on-time or off delay." : "No room is calling for heat."}</div></span><span>${boiler === "on" ? DOT.o + " On" : DOT.w + " Off"}</span></div></div>`);
+            : `<div class="card"><h2>Heating</h2><div class="row"><span>Boiler heating call<div class="sub">${calling.length ? "Calling for heat: " + calling.map(esc).join(", ") : boiler === "on" ? "No room is calling now. The boiler is finishing its minimum on-time or off delay." : "No room is calling for heat."}</div></span><span>${boiler === "on" ? (calling.length ? DOT.o + " On" : DOT.w + " Run-down") : DOT.w + " Off"}</span></div></div>`);
         top.querySelectorAll("button[data-md]").forEach((btn) => btn.onclick = async () => {
           const toCool = btn.dataset.md === "cool";
           if (toCool === cool) return;
