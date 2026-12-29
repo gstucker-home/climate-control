@@ -70,6 +70,14 @@ Home Assistant has an app store called the **Marketplace** (also known as HACS).
 7. Click **Climate Control**, then **Download**. Pick the latest version if it asks.
 8. Restart Home Assistant when it asks. You can also do it from **Settings, System**, then the power icon at the top right.
 
+### Not using HACS? Use the installer
+
+Download `climate_control-<version>.zip` from the repository's Releases page and unzip it. Then run the installer with the path to your Home Assistant **config folder** (the one that contains `configuration.yaml`):
+
+`python install.py \\homeassistant\config`
+
+(Use the Samba share, or `/config`, or wherever your config lives.) It copies Climate Control in, backs up any older version first, and keeps your rooms, schedules and history. Restart Home Assistant afterwards, then carry on from Part 4.
+
 ---
 
 ## Part 4: Set up Climate Control
@@ -96,12 +104,24 @@ Home Assistant has an app store called the **Marketplace** (also known as HACS).
 
 ## Part 6: Use it
 
-Open **Climate Control** in the sidebar. It has four tabs:
+Open **Climate Control** in the sidebar. It has these tabs:
 
 - **Control**: a dial for each room, grouped by floor. The **Enabled** button turns a room on or off. The **Away mode** switch at the top holds every room at the frost temperature.
 - **Schedules**: pick a room, then add temperature steps for each day. Each step runs until the next one. You can copy a schedule to other rooms. A schedule only controls a room once its **Use HA schedule** switch is on.
+- **Usage** and **Graphs**: see below.
 - **Status**: temperature, target, mode, battery and signal for every room. Click a room name for its settings.
 - **Settings**: the boiler settings, and a **Rescan** button.
+
+### Usage and Graphs
+
+- **Usage**: boiler hours, starts and average run, every boiler call with the room temperatures at the start and end and any overrun, estimated heat and gas per room, and (with air conditioners) their electricity, cost and saving against gas. For the gas figures, enter each room's **total radiator output (W)** under Edit a room, and set the boiler flow temperature and efficiency in Settings.
+- **Graphs**: a bar chart of every room for Today, 7 days or Month (gas kWh, gas cost, hours called, or gas against air conditioner cost). **Example data** shows what it will look like before you have history.
+- Daily totals are also available as Home Assistant sensors (boiler on-time, starts, gas estimate, per-room gas, air conditioner electricity, cost and saving) for your own dashboards.
+- Optional: give Climate Control your energy supplier's previous-day gas and electricity sensors (Configure, Energy usage sensors) and it learns how much gas each boiler hour uses.
+
+### Air conditioning (optional)
+
+If a room has an air conditioner, turn on **Air conditioning** in the options menu and add the unit under **Edit a room** (the air conditioner and, optionally, a power sensor such as a Shelly EM channel). Set your electricity and gas prices in **Electricity and gas prices**. Climate Control then picks the cheapest of gas or the air conditioner for each room, can run the whole house in **Cooling** mode, and shows the Heating source for each room (Automatic, Air conditioner or Gas). Change a temperature by hand and it is held until the next schedule step; the room's pop-out also has Boost and Cancel overrides for every room.
 
 ### Adding a thermostat later
 

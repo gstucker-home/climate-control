@@ -13,3 +13,4 @@ Backup/
 __pycache__/
 *.pyc
 climate_control.zip
+dist/

@@ -5,7 +5,8 @@ My Home Assistant projects (private repository).
 | Folder | What it is |
 |---|---|
 | `custom_components/climate_control/` | **Climate Control**: a room-by-room heating integration with a sidebar panel. See its README for install steps. |
-| `tools/` | `ha_backup.py`: backs up automations, helpers and dashboards from a running Home Assistant. |
+| `tools/` | `ha_backup.py` (backs up automations, helpers and dashboards), `install.py` (installs Climate Control into a config folder) and `build_release.py` (checks the code and builds the release zip). |
+| `tests/` | `test_pure.py`: tests for the cost, schedule and usage maths. Run `python tests/test_pure.py`. |
 
 ## Installing Climate Control
 
