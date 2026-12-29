@@ -184,6 +184,7 @@ class ClimateControlPanel extends HTMLElement {
         const dem = (this._st(d.demand_entity) || {}).state === "on";
         const boiler = (this._st(d.boiler) || {}).state;
         const np = (this._pending || []).length;
+        const calling = away ? [] : d.rooms.filter((r) => r.climates.some((c) => (this._st(c) || { attributes: {} }).attributes.hvac_action === "heating")).map((r) => r.name);
         const cool = !!d.cooling_entity && (this._st(d.cooling_entity) || {}).state === "on";
         const modeBtns = d.cooling_entity ? `<div class="row"><span>Mode<div class="sub">Applies to the whole house. Cooling stops all heating in every room.</div></span><span><button class="bt ${cool ? "" : "on"}" data-md="heat" title="Normal heating: the heating schedules run, gas or the air conditioner, and nothing cools.">Heating</button> <button class="bt ${cool ? "on" : ""}" data-md="cool" title="Cooling: no room is heated (radiator valves held at frost) and the air conditioners follow their cooling schedules.">Cooling</button></span></div>` : "";
         const awayRow = `<div class="row"><span title="${cool ? "Switches every air conditioner off and holds the radiator valves at the frost temperature." : "Holds every room at the frost temperature and turns the air conditioners off, so the boiler only runs to stop the house freezing."} Controls are locked until Away mode is switched off.">Away mode<div class="sub">${cool ? "Air conditioners off while you are away" : "Frost protection only while you are away"}</div></span><button class="sw ${away ? "on" : ""}" data-act="flag" data-e="${d.away_entity}"></button></div>`;
@@ -191,9 +192,7 @@ class ClimateControlPanel extends HTMLElement {
           (away ? `<div class="banner">✈ <b>Away mode is on.</b> ${cool ? "The air conditioners are off and the radiator valves are held at the frost temperature" : `Thermostats are held at the frost temperature (${d.frost} °C) and the boiler only runs for frost protection`}. Controls are locked until Away mode is switched off.</div>` : "") +
           `<div class="card"><h2>House</h2>${modeBtns}${awayRow}</div>` +
           (cool ? `<div class="card"><h2>Cooling</h2><div class="sub">The air conditioners follow each room's cooling schedule. Rooms without an air conditioner are hidden while cooling.</div></div>`
-            : `<div class="card"><h2>Heating</h2><div class="row"><span>Boiler heating call</span><span>${boiler === "on" ? DOT.o + " On" : DOT.w + " Off"}</span></div>` +
-              `<div class="row"><span>Heat demand</span><span>${dem ? DOT.o + " Yes" : DOT.w + " No"}</span></div>` +
-              (d.energy ? `<div class="row"><span>Cheapest heat right now</span><span>${d.energy.cheapest === "ac" ? "Air conditioner" : "Gas"}</span></div>` : "") + `</div>`);
+            : `<div class="card"><h2>Heating</h2><div class="row"><span>Boiler heating call<div class="sub">${calling.length ? "Calling for heat: " + calling.map(esc).join(", ") : boiler === "on" ? "No room is calling now. The boiler is finishing its minimum on-time or off delay." : "No room is calling for heat."}</div></span><span>${boiler === "on" ? DOT.o + " On" : DOT.w + " Off"}</span></div></div>`);
         top.querySelectorAll("button[data-md]").forEach((btn) => btn.onclick = async () => {
           const toCool = btn.dataset.md === "cool";
           if (toCool === cool) return;
@@ -207,7 +206,7 @@ class ClimateControlPanel extends HTMLElement {
           const b = x.el.querySelector(".en"); b.classList.toggle("on", en);
           const oth = x.el.querySelector(".others");
           const ms = x.r.method_entity ? this._st(x.r.method_entity) : null, ac = x.r.ac ? this._st(x.r.ac) : null;
-          const acLine = (ms ? `Heating with: <b>${esc(ms.state)}</b>` : "") + (ac ? `<br>Air conditioner: ${ac.state === "off" ? "off" : (ac.attributes.current_temperature ?? "–") + " °C → " + (ac.attributes.temperature ?? "–") + " °C" + (ac.attributes.hvac_action ? ", " + esc(ac.attributes.hvac_action) : "")}` : "") + (x.r.ac_power && this._ok(x.r.ac_power) ? `<br>Electricity use: ${this._st(x.r.ac_power).state} W` : "");
+          const eu = (d.energy_units || []).find((u) => u.entity === x.r.ac), acLine = (ms ? `Heating with: <b>${esc(ms.state)}</b>` : "") + (eu && !cool ? `<br>Cheapest heat now: <b>${eu.cheapest === "ac" ? "Air conditioner" : "Gas"}</b>` : "") + (ac ? `<br>Air conditioner: ${ac.state === "off" ? "off" : (ac.attributes.current_temperature ?? "–") + " °C → " + (ac.attributes.temperature ?? "–") + " °C" + (ac.attributes.hvac_action ? ", " + esc(ac.attributes.hvac_action) : "")}` : "") + (x.r.ac_power && this._ok(x.r.ac_power) ? `<br>Electricity use: ${this._st(x.r.ac_power).state} W` : "");
           const coolOn = d.cooling_entity && (this._st(d.cooling_entity) || {}).state === "on";
           const modeLine = x.r.ac && d.cooling_entity ? `<br><span class="sub">Mode (applies to the whole house):</span> <button class="bt ${coolOn ? "" : "on"}" data-m="heat" title="Normal heating: the heating schedule runs, gas or the air conditioner, and nothing cools.">Heat</button> <button class="bt ${coolOn ? "on" : ""}" data-m="cool" title="Cooling for the whole house: no room is heated, and the air conditioners follow their cooling schedules.">Cool</button>` : "";
           const coolLine = "";
