@@ -391,9 +391,6 @@ class ClimateControlPanel extends HTMLElement {
       <div class="row"><span>Peak rate ends</span><span><input data-f="peak_end" type="time" value="${t(c.peak_end)}"></span></div>
       <div class="row"><span>I have a home battery</span><span><input data-f="battery_enabled" type="checkbox" ${c.battery_enabled ? "checked" : ""}></span></div>
       ${n("battery_max_kw", "Battery maximum output (0 = do not limit)", "kW", 0.1)}${n("ac_draw_w", "Typical draw of one running air conditioner", "W", 50)}
-      <div class="row"><span>Battery only supplies the house in a time window</span><span><input data-f="battery_window" type="checkbox" ${c.battery_window ? "checked" : ""}></span></div>
-      <div class="row"><span>Battery supplies the house from</span><span><input data-f="battery_start" type="time" value="${t(c.battery_start)}"></span></div>
-      <div class="row"><span>Battery supplies the house until</span><span><input data-f="battery_end" type="time" value="${t(c.battery_end)}"></span></div>
       ${n("battery_roundtrip", "Battery round-trip efficiency", "%", 1)}${n("battery_reserve", "Battery reserve", "%", 1)}${n("swap_minutes", "Minimum time between switching gas and air conditioner", "min", 1)}
       <div style="margin-top:10px">Air conditioner efficiency by outside temperature<div class="sub">Pairs of "outside °C: efficiency", for example 7: 4.5, 2: 3.8, -7: 2.8. Use your unit's datasheet. Below the coldest temperature listed, gas is used.</div>
         <textarea data-f="cop_table" rows="3" style="width:100%;box-sizing:border-box;margin-top:6px;font:inherit;padding:6px;border-radius:6px;border:1px solid var(--divider-color);background:var(--secondary-background-color);color:var(--primary-text-color)">${esc(c.cop_table || "")}</textarea></div>

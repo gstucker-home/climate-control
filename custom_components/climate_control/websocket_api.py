@@ -117,7 +117,7 @@ def ws_add_rooms(hass, connection, msg):
     connection.send_result(msg["id"], {"added": added})
 
 
-ENERGY_KEYS = [CONF_GAS_PRICE, CONF_BOILER_EFF, CONF_RATE_DAY, CONF_RATE_NIGHT, CONF_NIGHT_START, CONF_NIGHT_END, CONF_RATE_PEAK, CONF_PEAK_START, CONF_PEAK_END, CONF_BATTERY_MAX_KW, CONF_AC_DRAW_W, CONF_BATTERY_WINDOW, CONF_BATTERY_START, CONF_BATTERY_END, CONF_COP_TABLE, CONF_BATTERY, CONF_BATTERY_RT, CONF_BATTERY_RESERVE, CONF_SWAP]
+ENERGY_KEYS = [CONF_GAS_PRICE, CONF_BOILER_EFF, CONF_RATE_DAY, CONF_RATE_NIGHT, CONF_NIGHT_START, CONF_NIGHT_END, CONF_RATE_PEAK, CONF_PEAK_START, CONF_PEAK_END, CONF_BATTERY_MAX_KW, CONF_AC_DRAW_W, CONF_COP_TABLE, CONF_BATTERY, CONF_BATTERY_RT, CONF_BATTERY_RESERVE, CONF_SWAP]
 _PRICE = vol.All(vol.Coerce(float), vol.Range(min=0, max=200))
 _PCT = vol.All(vol.Coerce(float), vol.Range(min=0, max=100))
 
@@ -125,7 +125,7 @@ _PCT = vol.All(vol.Coerce(float), vol.Range(min=0, max=100))
 @websocket_api.require_admin
 @websocket_api.websocket_command({
     vol.Required("type"): "climate_control/set_energy",
-    vol.Optional(CONF_GAS_PRICE): _PRICE, vol.Optional(CONF_RATE_DAY): _PRICE, vol.Optional(CONF_RATE_NIGHT): _PRICE, vol.Optional(CONF_RATE_PEAK): _PRICE, vol.Optional(CONF_BATTERY_MAX_KW): vol.All(vol.Coerce(float), vol.Range(min=0, max=50)), vol.Optional(CONF_AC_DRAW_W): vol.All(vol.Coerce(float), vol.Range(min=100, max=5000)), vol.Optional(CONF_BATTERY_WINDOW): bool, vol.Optional(CONF_BATTERY_START): str, vol.Optional(CONF_BATTERY_END): str, vol.Optional(CONF_PEAK_START): str, vol.Optional(CONF_PEAK_END): str,
+    vol.Optional(CONF_GAS_PRICE): _PRICE, vol.Optional(CONF_RATE_DAY): _PRICE, vol.Optional(CONF_RATE_NIGHT): _PRICE, vol.Optional(CONF_RATE_PEAK): _PRICE, vol.Optional(CONF_BATTERY_MAX_KW): vol.All(vol.Coerce(float), vol.Range(min=0, max=50)), vol.Optional(CONF_AC_DRAW_W): vol.All(vol.Coerce(float), vol.Range(min=100, max=5000)), vol.Optional(CONF_PEAK_START): str, vol.Optional(CONF_PEAK_END): str,
     vol.Optional(CONF_BOILER_EFF): vol.All(vol.Coerce(float), vol.Range(min=30, max=100)),
     vol.Optional(CONF_BATTERY_RT): vol.All(vol.Coerce(float), vol.Range(min=50, max=100)),
     vol.Optional(CONF_BATTERY_RESERVE): _PCT,
@@ -142,7 +142,7 @@ async def ws_set_energy(hass, connection, msg):
     try:
         if CONF_COP_TABLE in new:
             parse_cop_table(new[CONF_COP_TABLE])
-        for k in (CONF_NIGHT_START, CONF_NIGHT_END, CONF_PEAK_START, CONF_PEAK_END, CONF_BATTERY_START, CONF_BATTERY_END):
+        for k in (CONF_NIGHT_START, CONF_NIGHT_END, CONF_PEAK_START, CONF_PEAK_END):
             if k in new:
                 parse_minutes(new[k])
                 if len(new[k].split(":")) == 2:

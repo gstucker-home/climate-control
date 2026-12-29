@@ -22,9 +22,6 @@ CONF_NIGHT_END = "night_end"
 CONF_BATTERY_MAX_KW = "battery_max_kw"        # maximum battery output; 0 = do not limit
 CONF_BATTERY_PSENSOR = "battery_power_sensor"  # live battery power, watts, positive = discharging
 CONF_AC_DRAW_W = "ac_draw_w"                  # typical electrical draw of an air conditioner running, watts
-CONF_BATTERY_WINDOW = "battery_window"         # battery only supplies the house inside a time window
-CONF_BATTERY_START = "battery_start"
-CONF_BATTERY_END = "battery_end"
 CONF_AC_POWER = "ac_power"                    # per room: power sensor measuring that air conditioner (Shelly EM channel)
 CONF_RATE_PEAK = "rate_peak"        # pence per kWh; 0 means the tariff has no peak rate
 CONF_PEAK_START = "peak_start"
@@ -44,7 +41,7 @@ DEFAULTS = {
     CONF_FROST: 7.0, CONF_MIN_ON: 3, CONF_MIN_OFF: 1, CONF_OFF_DELAY: 1,
     CONF_MODE: MODE_COMBI,
     CONF_GAS_PRICE: 7.0, CONF_BOILER_EFF: 80, CONF_RATE_DAY: 28.0, CONF_RATE_NIGHT: 12.0,
-    CONF_NIGHT_START: "00:30:00", CONF_NIGHT_END: "07:30:00", CONF_RATE_PEAK: 0.0, CONF_BATTERY_MAX_KW: 0.0, CONF_AC_DRAW_W: 1000, CONF_BATTERY_WINDOW: False, CONF_BATTERY_START: "16:00:00", CONF_BATTERY_END: "18:00:00", CONF_PEAK_START: "16:00:00", CONF_PEAK_END: "19:00:00", CONF_COP_TABLE: DEFAULT_COP_TABLE,
+    CONF_NIGHT_START: "00:30:00", CONF_NIGHT_END: "07:30:00", CONF_RATE_PEAK: 0.0, CONF_BATTERY_MAX_KW: 0.0, CONF_AC_DRAW_W: 1000, CONF_PEAK_START: "16:00:00", CONF_PEAK_END: "19:00:00", CONF_COP_TABLE: DEFAULT_COP_TABLE,
     CONF_BATTERY: False, CONF_BATTERY_RT: 90, CONF_BATTERY_RESERVE: 20, CONF_SWAP: SWAP_MINUTES,
 }
 SIGNAL_UPDATE = f"{DOMAIN}_update"

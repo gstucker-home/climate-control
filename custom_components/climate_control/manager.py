@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from functools import partial
 from datetime import timedelta
 
@@ -98,8 +99,9 @@ class Manager:
         """Current gas versus air conditioning costs (pence per kWh of heat)."""
         ac_w = sum(w for r in self.rooms.values() if (w := self._watts(r["ac_power"])) is not None)
         opts = self.opts
-        drawn = [v for v in self.data.get("ac_draw", {}).values() if v > 0]
-        if drawn:  # what the air conditioners really draw (measured), instead of the typical figure
+        band = self._draw_band(self._number(self.opts.get(CONF_OUTSIDE)))
+        drawn = [v for d in self.data.get("ac_draw", {}).values() if (v := (d.get(band) or d.get("any") if isinstance(d, dict) else d)) and v > 0]
+        if drawn:  # what the air conditioners really draw at this outside temperature (measured), instead of the typical figure
             opts = {**opts, CONF_AC_DRAW_W: sum(drawn) / len(drawn)}
         snap = cost.snapshot(opts, dt_util.now(), self._number(self.opts.get(CONF_OUTSIDE)), self._number(self.opts.get(CONF_BATTERY_SOC)), self._choice, self._watts(self.opts.get(CONF_BATTERY_PSENSOR)), ac_w)
         new, now = snap["cheapest"], dt_util.utcnow()
@@ -107,7 +109,7 @@ class Manager:
         if self._choice is not None and new != self._choice and held and not snap["reason"]:
             new = snap["cheapest"] = self._choice  # too soon to swap again (missing data always falls back to gas at once)
         elif new != self._choice:
-            self._choice_since = now
+            self._choice_since = None if snap["reason"] else now  # a fallback for missing data must not start the hold
         self._choice = new
         return snap
 
@@ -295,20 +297,30 @@ class Manager:
         async_dispatcher_send(self.hass, SIGNAL_UPDATE)
         self.evaluate_boiler()
 
+    @staticmethod
+    def _draw_band(outside) -> str:
+        """Outside temperature in 5 degree steps ('5' means 5 to 10 C); 'any' when unknown."""
+        return "any" if outside is None else str(int(math.floor(outside / 5.0) * 5))
+
     def _learn_draw(self) -> None:
-        """Remember each air conditioner's real electrical draw while it is running (from its power sensor)."""
+        """Remember each air conditioner's real electrical draw while it runs (from its power sensor), per outside temperature band."""
         learned = self.data.setdefault("ac_draw", {})
+        band = self._draw_band(self._number(self.opts.get(CONF_OUTSIDE)))
         for key, r in self.rooms.items():
             watts, st = self._watts(r["ac_power"]), self._usable(r["ac"]) if r["ac"] else None
             if watts is None or st is None or st.attributes.get("hvac_action") not in ("heating", "cooling") or watts < 150:
                 continue
-            old = learned.get(key)
-            new = watts if old is None else 0.8 * old + 0.2 * watts
-            if old is None or abs(new - old) > 50:
-                learned[key] = round(new)
+            d = learned.get(key)
+            if not isinstance(d, dict):
+                d = learned[key] = {"any": d} if d else {}
+            changed = False
+            for b in {band, "any"}:
+                old = d.get(b)
+                new = watts if old is None else 0.8 * old + 0.2 * watts
+                changed = changed or old is None or abs(new - old) > 50
+                d[b] = round(new) if old is None or abs(new - old) > 50 else new
+            if changed:
                 self._store.async_delay_save(lambda: self.data, 2)
-            else:
-                learned[key] = new
 
     async def _tick(self, _now) -> None:
         self._learn_draw()

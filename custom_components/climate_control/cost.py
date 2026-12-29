@@ -67,8 +67,6 @@ def electric_price(now: datetime, o: dict, soc: float | None = None, battery_w: 
     else:
         base, band = day, "day"
     available = o.get(CONF_BATTERY) and soc is not None and soc > float(o.get(CONF_BATTERY_RESERVE, 0)) and band in ("day", "peak")
-    if available and o.get(CONF_BATTERY_WINDOW) and not is_night(now, o.get(CONF_BATTERY_START, "16:00:00"), o.get(CONF_BATTERY_END, "18:00:00")):
-        available = False  # the battery is only set to supply the house inside its discharge window
     if available:
         # Battery was charged at the night rate; it loses a little in the round trip.
         from_battery = night / (float(o.get(CONF_BATTERY_RT, 100)) / 100.0)
