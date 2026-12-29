@@ -114,7 +114,8 @@
           "energy": "Electricity and gas prices",
           "battery": "Home battery",
           "ac": "Air conditioning",
-          "ac_unit": "Air conditioner details (COP and draw)"
+          "ac_unit": "Air conditioner details (COP and draw)",
+          "manual": "Manual changes and boost"
         }
       },
       "settings": {
@@ -282,6 +283,20 @@
         },
         "data_description": {
           "unit": "Each air conditioner has its own heating COP table and typical draw."
+        }
+      },
+      "manual": {
+        "title": "Manual changes and boost",
+        "description": "What happens when you change a room's temperature by hand, or press Boost, while Climate Control is running that room's schedule. The change is held for a time, then the schedule resumes.",
+        "data": {
+          "hold_minutes": "Keep a manual change for (minutes)",
+          "boost_delta": "Boost adds (°C)",
+          "boost_minutes": "Boost lasts (minutes)"
+        },
+        "data_description": {
+          "hold_minutes": "How long a temperature you set by hand is kept, in minutes. It ends sooner if the next schedule step starts first. 0 means the schedule takes over again at once.",
+          "boost_delta": "How many degrees the Boost button adds to the room's scheduled temperature. This is Climate Control's own boost, separate from the boost preset on the thermostat itself.",
+          "boost_minutes": "How long a boost lasts, in minutes. It ends sooner if the next schedule step starts first."
         }
       }
     },

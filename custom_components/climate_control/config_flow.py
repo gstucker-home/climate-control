@@ -175,7 +175,7 @@ class OptionsFlow(config_entries.OptionsFlow):
         return used_climates(self.config_entry.options, skip)
 
     async def async_step_init(self, user_input=None):
-        menu = ["add_all", "add_room", "edit_room", "remove_room", "settings"]
+        menu = ["add_all", "add_room", "edit_room", "remove_room", "settings", "manual"]
         if self.config_entry.options.get(CONF_MODE) == MODE_COMBI_AC:
             menu += ["energy", "battery", "ac", "ac_unit"]
         return self.async_show_menu(step_id="init", menu_options=menu)
@@ -249,6 +249,16 @@ class OptionsFlow(config_entries.OptionsFlow):
             self._unit = self._queue.pop(0)
             return self._unit_form(merged)
         return self.async_create_entry(data=merged)
+
+    async def async_step_manual(self, user_input=None):
+        o = dict(self.config_entry.options)
+        if user_input is not None:
+            return self.async_create_entry(data={**o, **{k: float(v) for k, v in user_input.items()}})
+        return self.async_show_form(step_id="manual", data_schema=vol.Schema({
+            vol.Required(CONF_HOLD_MINUTES, default=o.get(CONF_HOLD_MINUTES, HOLD_MINUTES)): _num(0, 720, 5, "min"),
+            vol.Required(CONF_BOOST_DELTA, default=o.get(CONF_BOOST_DELTA, BOOST_DELTA)): _num(0.5, 6, 0.5, "°C"),
+            vol.Required(CONF_BOOST_MINUTES, default=o.get(CONF_BOOST_MINUTES, BOOST_MINUTES)): _num(5, 720, 5, "min"),
+        }))
 
     # ---- add rooms ----------------------------------------------------
     async def async_step_add_room(self, user_input=None):

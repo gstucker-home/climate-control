@@ -4,11 +4,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import time
 from functools import partial
 from datetime import timedelta
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event, async_track_time_interval
@@ -17,7 +18,7 @@ from homeassistant.util import dt as dt_util, slugify
 
 from . import cost
 from .const import *
-from .schedule import DAYS, active_temp, clean_steps
+from .schedule import DAYS, active_temp, clean_steps, next_change
 
 _LOGGER = logging.getLogger(__name__)
 BAD = (STATE_UNAVAILABLE, STATE_UNKNOWN, None)
@@ -31,6 +32,9 @@ class Manager:
         self._boiler_task: asyncio.Task | None = None
         self._guards: dict[str, callable] = {}
         self._unsubs: list = []
+        self._ctx = Context()  # every command Climate Control sends carries this, so its own changes are not mistaken for manual ones
+        self._last_cmd: dict = {}
+        self._manual: dict = {}
         self._choices: dict = {}  # per air conditioner: (current choice, when it last changed)
 
     # ---- configuration -------------------------------------------------
@@ -71,6 +75,7 @@ class Manager:
         if on == bool(self.data.get("cool_mode")):
             return
         self.data["cool_mode"] = on
+        self.data["holds"] = {}
         self._save()
         for key in self.rooms:
             if self.room_state(key)["ha"]:
@@ -131,13 +136,94 @@ class Manager:
             return "idle"
         st = self._usable(ac)
         if self.cooling_mode:
-            return "cool" if st is not None and "cool" in st.attributes.get("hvac_modes", []) and self.scheduled_cool(key) is not None else "standby"
+            return "cool" if st is not None and "cool" in st.attributes.get("hvac_modes", []) and self.cool_target(key) is not None else "standby"
         if st is None:
             return "gas"
-        wanted, lowest = self.scheduled_temp(key), st.attributes.get("min_temp")
+        source = self.source(key)
+        if source == "gas":
+            return "gas"  # the user chose gas for this room
+        if source == "ac" and "heat" in st.attributes.get("hvac_modes", []):
+            return "ac"  # the user chose the air conditioner, even if it costs more
+        wanted, lowest = self.target_temp(key), st.attributes.get("min_temp")
         if wanted is not None and lowest is not None and wanted < float(lowest):
             return "gas"  # the unit cannot heat to a setpoint this low (for example a 10 degree setback)
         return "ac" if self.energy(ac)["cheapest"] == "ac" else "gas"
+
+    # ---- manual holds, boost and heating source -----------------------------
+    def hold(self, key: str):
+        """The active manual hold of a room ({temp, until, mode}), or None."""
+        h = self.data.get("holds", {}).get(key)
+        if not h:
+            return None
+        until = dt_util.parse_datetime(h["until"])
+        if until is None or until <= dt_util.utcnow() or h.get("mode") != ("cool" if self.cooling_mode else "heat"):
+            return None
+        return h
+
+    def target_temp(self, key: str):
+        """What heating aims for: the manual hold if there is one, else the schedule."""
+        h = self.hold(key)
+        return h["temp"] if h and not self.cooling_mode else self.scheduled_temp(key)
+
+    def cool_target(self, key: str):
+        h = self.hold(key)
+        return h["temp"] if h and self.cooling_mode else self.scheduled_cool(key)
+
+    def _hold_until(self, key: str, minutes: float):
+        now = dt_util.now()
+        steps = self.cool_steps(key) if self.cooling_mode else self.room_state(key)["steps"]
+        end, nxt = now + timedelta(minutes=minutes), next_change(steps, now)
+        if nxt is not None and nxt < end:
+            end = nxt  # whichever comes first: the time limit or the next schedule step
+        return dt_util.as_utc(end)
+
+    async def set_hold(self, key: str, temp: float, minutes: float | None = None) -> None:
+        minutes = float(self.opts.get(CONF_HOLD_MINUTES, HOLD_MINUTES)) if minutes is None else minutes
+        if minutes <= 0 or key not in self.rooms:
+            return
+        self.data.setdefault("holds", {})[key] = {"temp": float(temp), "until": self._hold_until(key, minutes).isoformat(), "mode": "cool" if self.cooling_mode else "heat"}
+        self._save()
+        await self.apply_room(key)
+        self.evaluate_boiler()
+
+    async def cancel_hold(self, key: str) -> None:
+        if self.data.get("holds", {}).pop(key, None) is not None:
+            self._save()
+        await self.apply_room(key)
+        self.evaluate_boiler()
+
+    async def boost(self, key: str) -> None:
+        rs = self.room_state(key)
+        if key not in self.rooms or self.cooling_mode or self.data["away"] or not (rs["enabled"] and rs["ha"]):
+            raise ValueError("Boost works on a room that is enabled and following its schedule, in heating mode")
+        base = self.scheduled_temp(key)
+        if base is None:
+            raise ValueError("This room has no schedule to boost from")
+        top = 30.0
+        for ent in self.rooms[key]["climates"]:
+            st = self._usable(ent)
+            if st is not None and st.attributes.get("max_temp") is not None:
+                top = min(top, float(st.attributes["max_temp"]))
+        await self.set_hold(key, min(base + float(self.opts.get(CONF_BOOST_DELTA, BOOST_DELTA)), top), float(self.opts.get(CONF_BOOST_MINUTES, BOOST_MINUTES)))
+
+    def _expire_holds(self) -> None:
+        holds = self.data.get("holds", {})
+        gone = [k for k, h in holds.items() if (dt_util.parse_datetime(h["until"]) or dt_util.utcnow()) <= dt_util.utcnow()]
+        for k in gone:
+            holds.pop(k, None)
+        if gone:
+            self._save()
+
+    def source(self, key: str) -> str:
+        return self.room_state(key).get("source", "auto")
+
+    async def set_source(self, key: str, source: str) -> None:
+        if source not in SOURCES:
+            raise ValueError("Unknown heating source")
+        self.room_state(key)["source"] = source
+        self._save()
+        await self.apply_room(key)
+        self.evaluate_boiler()
 
     def cool_steps(self, key: str) -> dict:
         return self.room_state(key).setdefault("cool_steps", clean_steps({}))
@@ -160,7 +246,7 @@ class Manager:
             self.data.update(saved)
         for key in self.rooms:
             self.room_state(key)
-        climates = self.all_climates
+        climates = self.all_climates + [r["ac"] for r in self.rooms.values() if r["ac"]]  # air conditioners too, to notice manual changes
         if climates:
             self._unsubs.append(async_track_state_change_event(self.hass, climates, self._climate_changed))
         sensors = [r["sensor"] for r in self.rooms.values() if r["sensor"]]
@@ -178,6 +264,8 @@ class Manager:
             u()
         for c in self._guards.values():
             c()
+        for c in self._manual.values():
+            c()
         if self._boiler_task:
             self._boiler_task.cancel()
         await self._store.async_save(self.data)  # a reload right after an edit must not lose the pending save
@@ -191,7 +279,8 @@ class Manager:
         return active_temp(self.room_state(key)["steps"], dt_util.now())
 
     async def _climate(self, service: str, entity: str, **data) -> None:
-        await self.hass.services.async_call("climate", service, {"entity_id": entity, **data}, blocking=True)
+        self._last_cmd[entity] = time.monotonic()
+        await self.hass.services.async_call("climate", service, {"entity_id": entity, **data}, blocking=True, context=self._ctx)
 
     def _usable(self, entity: str):
         st = self.hass.states.get(entity)
@@ -227,7 +316,7 @@ class Manager:
         if method == "cool":
             if st.state != "cool":
                 await self._climate("set_hvac_mode", ac, hvac_mode="cool")
-            target = max(float(st.attributes.get("min_temp", 0) or 0), self.scheduled_cool(key))
+            target = max(float(st.attributes.get("min_temp", 0) or 0), self.cool_target(key))
             if st.attributes.get("temperature") != target:
                 await self._climate("set_temperature", ac, temperature=target)
         elif method == "standby":
@@ -236,7 +325,7 @@ class Manager:
         elif method == "ac":
             if "heat" in modes and st.state != "heat":
                 await self._climate("set_hvac_mode", ac, hvac_mode="heat")
-            temp = self.scheduled_temp(key)
+            temp = self.target_temp(key)
             if temp is not None:
                 target = max(float(st.attributes.get("min_temp", 0) or 0), temp)
                 if st.attributes.get("temperature") != target:
@@ -266,7 +355,7 @@ class Manager:
         elif rs["ha"]:
             if "heat" in modes and st.state != "heat":
                 await self._climate("set_hvac_mode", ent, hvac_mode="heat")
-            temp = self.scheduled_temp(key)
+            temp = self.target_temp(key)
             if temp is not None and st.attributes.get("temperature") != temp:
                 await self._climate("set_temperature", ent, temperature=temp)
         elif force:
@@ -282,6 +371,8 @@ class Manager:
             self._save()
             return
         self.room_state(key)[flag] = value
+        if flag == "ha" and not value:
+            self.data.get("holds", {}).pop(key, None)
         self._save()
         await self.apply_room(key, force=True)
         self.evaluate_boiler()
@@ -331,6 +422,7 @@ class Manager:
                 self._store.async_delay_save(lambda: self.data, 2)
 
     async def _tick(self, _now) -> None:
+        self._expire_holds()
         self._learn_draw()
         self._ticks += 1
         await self._push_external(refresh=self._ticks % 10 == 0)
@@ -350,6 +442,7 @@ class Manager:
                 "targets": {c: (self._usable(c) or _Dummy).attributes.get("temperature") for r in self.rooms.values() for c in r["climates"]},
             }
             self.data["away"] = True
+            self.data["holds"] = {}
             for key, r in self.rooms.items():
                 self.room_state(key)["enabled"] = False
                 for c in r["climates"]:
@@ -396,13 +489,51 @@ class Manager:
         entity = event.data["entity_id"]
         self.evaluate_boiler()
         new, old = event.data.get("new_state"), event.data.get("old_state")
-        if not self.data["away"] or new is None or old is None:
-            return
+        if new is not None and old is not None:
+            self._maybe_manual(entity, event, new, old)
+        if not self.data["away"] or new is None or old is None or entity not in self.all_climates:
+            return  # the frost guard is for radiator thermostats; air conditioners are simply switched off in Away mode
         if new.attributes.get("temperature") == old.attributes.get("temperature"):
             return
         if entity in self._guards:
             self._guards.pop(entity)()
         self._guards[entity] = async_call_later(self.hass, GUARD_SECONDS, partial(self._guard_due, entity))
+
+    def _maybe_manual(self, entity: str, event, new, old) -> None:
+        """A target change we did not make, on a room following its schedule, becomes a timed hold."""
+        if self.data["away"] or event.context.id == self._ctx.id or old.state in BAD or new.state in BAD:
+            return
+        temp = new.attributes.get("temperature")
+        if temp == old.attributes.get("temperature") or not isinstance(temp, (int, float)):
+            return
+        if float(self.opts.get(CONF_HOLD_MINUTES, HOLD_MINUTES)) <= 0 or time.monotonic() - self._last_cmd.get(entity, -999) < 2:
+            return
+        key = next((k for k, r in self.rooms.items() if entity in r["climates"] or entity == r["ac"]), None)
+        if key is None or not (self.room_state(key)["enabled"] and self.room_state(key)["ha"]):
+            return
+        method, is_ac = self.room_method(key), entity == self.rooms[key]["ac"]
+        if is_ac:
+            if method not in ("ac", "cool"):
+                return
+            desired = self.cool_target(key) if method == "cool" else self.target_temp(key)
+            desired = None if desired is None else max(float(new.attributes.get("min_temp", 0) or 0), desired)
+        else:
+            if method in ("ac", "cool") or self.cooling_mode:
+                return  # the valves are held shut while an air conditioner does the work
+            desired = self.target_temp(key)
+        if desired is not None and abs(float(temp) - desired) < 0.05:
+            return
+        if key in self._manual:
+            self._manual.pop(key)()
+        # wait a moment so several quick presses on a + button become one hold, using the final value
+        self._manual[key] = async_call_later(self.hass, 3, partial(self._manual_due, key, entity))
+
+    async def _manual_due(self, key: str, entity: str, _now) -> None:
+        self._manual.pop(key, None)
+        st = self._usable(entity)
+        temp = st.attributes.get("temperature") if st else None
+        if isinstance(temp, (int, float)) and not self.data["away"]:
+            await self.set_hold(key, float(temp))
 
     async def _guard_due(self, entity: str, _now) -> None:
         await self._guard(entity)

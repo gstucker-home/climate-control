@@ -6,6 +6,7 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.const import UnitOfTemperature
 from homeassistant.core import callback
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .entity import CCEntity
@@ -13,7 +14,7 @@ from .entity import CCEntity
 
 async def async_setup_entry(hass, entry, async_add_entities):
     m = hass.data[DOMAIN][entry.entry_id]
-    ents = [ScheduledSetpoint(m, k) for k in m.rooms]
+    ents = [ScheduledSetpoint(m, k) for k in m.rooms] + [HoldSensor(m, k) for k in m.rooms]
     ents += [HeatingMethod(m, k) for k, r in m.rooms.items() if m.ac_mode and r["ac"]]
     if m.ac_mode:
         ents += [EnergySensor(m, *spec) for spec in EnergySensor.SPECS]
@@ -84,3 +85,24 @@ class HeatingMethod(CCEntity, SensorEntity):
     @property
     def native_value(self):
         return {"ac": "Air conditioner", "cool": "Cooling", "standby": "Cooling mode (waiting)", "gas": "Gas", "idle": "Not controlled"}.get(self.manager.room_method(self.key), "Gas")
+
+
+class HoldSensor(CCEntity, SensorEntity):
+    """When a manual temperature change or boost in this room ends (unknown when nothing is held)."""
+    _attr_name = "Manual hold until"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:timer-outline"
+
+    def __init__(self, m, key):
+        super().__init__(m, key)
+        self._attr_unique_id = f"{m.entry.entry_id}_{key}_hold"
+
+    @property
+    def native_value(self):
+        h = self.manager.hold(self.key)
+        return dt_util.parse_datetime(h["until"]) if h else None
+
+    @property
+    def extra_state_attributes(self):
+        h = self.manager.hold(self.key)
+        return {"temperature": h["temp"]} if h else {}

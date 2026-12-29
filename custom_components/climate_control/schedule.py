@@ -39,3 +39,16 @@ def active_temp(steps: dict, now: datetime) -> float | None:
         if prev:
             return prev[-1]["temp"]
     return None
+
+
+def next_change(steps: dict, now: datetime):
+    """When the next step starts after `now` (a datetime, same timezone as now), or None when there are no steps."""
+    from datetime import timedelta
+    for offset in range(0, 8):
+        day = now + timedelta(days=offset)
+        for s in sorted(steps.get(DAYS[day.weekday()], []), key=lambda s: _minutes(s["start"])):
+            h, m = divmod(_minutes(s["start"]), 60)
+            when = day.replace(hour=h, minute=m, second=0, microsecond=0)
+            if when > now:
+                return when
+    return None

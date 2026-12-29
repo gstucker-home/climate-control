@@ -25,6 +25,8 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_pending)
     websocket_api.async_register_command(hass, ws_add_rooms)
     websocket_api.async_register_command(hass, ws_set_energy)
+    websocket_api.async_register_command(hass, ws_boost)
+    websocket_api.async_register_command(hass, ws_cancel_hold)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "climate_control/get"})
@@ -50,6 +52,7 @@ def ws_get(hass, connection, msg):
         "off_delay": m.opts.get("off_delay_minutes"),
         "entry_id": eid,
         "ac_mode": m.ac_mode,
+        "boost_delta": m.opts.get(CONF_BOOST_DELTA, BOOST_DELTA), "boost_minutes": m.opts.get(CONF_BOOST_MINUTES, BOOST_MINUTES),
         "cooling_entity": ent("switch", "cooling_mode") if m.ac_mode else None,
         "energy": m.energy() if m.ac_mode else None,
         "energy_units": [{"entity": u, "name": (hass.states.get(u).attributes.get("friendly_name") if hass.states.get(u) else u), **{k: e[k] for k in ("ac_cost", "cop", "cheapest")}}
@@ -60,6 +63,7 @@ def ws_get(hass, connection, msg):
             "key": k, "name": r["name"], "climate": r["climate"], "climates": r["climates"], "sensor": r["sensor"], "steps": m.room_state(k)["steps"],
             "ac": r["ac"], "ac_power": r["ac_power"], "cool_steps": m.cool_steps(k), "method": m.room_method(k), "method_entity": ent("sensor", f"{k}_method") if r["ac"] else None,
             "enabled_entity": ent("switch", f"{k}_enabled"),
+            "hold_entity": ent("sensor", f"{k}_hold"), "source_entity": ent("select", f"{k}_source") if r["ac"] else None,
             "ha_entity": ent("switch", f"{k}_ha"),
             "setpoint_entity": ent("sensor", f"{k}_setpoint"),
         } for k, r in m.rooms.items()],
@@ -155,3 +159,29 @@ async def ws_set_energy(hass, connection, msg):
     hass.config_entries.async_update_entry(m.entry, options={**m.entry.options, **new})
     connection.send_result(msg["id"], {"saved": list(new)})
 
+
+
+@websocket_api.websocket_command({vol.Required("type"): "climate_control/boost", vol.Required("room"): str})
+@websocket_api.async_response
+async def ws_boost(hass, connection, msg):
+    m = _manager(hass)
+    if m is None or msg["room"] not in m.rooms:
+        connection.send_error(msg["id"], "not_found", "Unknown room")
+        return
+    try:
+        await m.boost(msg["room"])
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "climate_control/cancel_hold", vol.Required("room"): str})
+@websocket_api.async_response
+async def ws_cancel_hold(hass, connection, msg):
+    m = _manager(hass)
+    if m is None or msg["room"] not in m.rooms:
+        connection.send_error(msg["id"], "not_found", "Unknown room")
+        return
+    await m.cancel_hold(msg["room"])
+    connection.send_result(msg["id"], {"ok": True})
