@@ -97,7 +97,11 @@ class Manager:
     def energy(self) -> dict:
         """Current gas versus air conditioning costs (pence per kWh of heat)."""
         ac_w = sum(w for r in self.rooms.values() if (w := self._watts(r["ac_power"])) is not None)
-        snap = cost.snapshot(self.opts, dt_util.now(), self._number(self.opts.get(CONF_OUTSIDE)), self._number(self.opts.get(CONF_BATTERY_SOC)), self._choice, self._watts(self.opts.get(CONF_BATTERY_PSENSOR)), ac_w)
+        opts = self.opts
+        drawn = [v for v in self.data.get("ac_draw", {}).values() if v > 0]
+        if drawn:  # what the air conditioners really draw (measured), instead of the typical figure
+            opts = {**opts, CONF_AC_DRAW_W: sum(drawn) / len(drawn)}
+        snap = cost.snapshot(opts, dt_util.now(), self._number(self.opts.get(CONF_OUTSIDE)), self._number(self.opts.get(CONF_BATTERY_SOC)), self._choice, self._watts(self.opts.get(CONF_BATTERY_PSENSOR)), ac_w)
         new, now = snap["cheapest"], dt_util.utcnow()
         held = self._choice_since is not None and (now - self._choice_since).total_seconds() < float(self.opts.get(CONF_SWAP, SWAP_MINUTES)) * 60
         if self._choice is not None and new != self._choice and held and not snap["reason"]:
@@ -291,7 +295,23 @@ class Manager:
         async_dispatcher_send(self.hass, SIGNAL_UPDATE)
         self.evaluate_boiler()
 
+    def _learn_draw(self) -> None:
+        """Remember each air conditioner's real electrical draw while it is running (from its power sensor)."""
+        learned = self.data.setdefault("ac_draw", {})
+        for key, r in self.rooms.items():
+            watts, st = self._watts(r["ac_power"]), self._usable(r["ac"]) if r["ac"] else None
+            if watts is None or st is None or st.attributes.get("hvac_action") not in ("heating", "cooling") or watts < 150:
+                continue
+            old = learned.get(key)
+            new = watts if old is None else 0.8 * old + 0.2 * watts
+            if old is None or abs(new - old) > 50:
+                learned[key] = round(new)
+                self._store.async_delay_save(lambda: self.data, 2)
+            else:
+                learned[key] = new
+
     async def _tick(self, _now) -> None:
+        self._learn_draw()
         self._ticks += 1
         await self._push_external(refresh=self._ticks % 10 == 0)
         for key in self.rooms:
