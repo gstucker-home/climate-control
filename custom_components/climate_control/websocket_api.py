@@ -27,6 +27,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_set_energy)
     websocket_api.async_register_command(hass, ws_boost)
     websocket_api.async_register_command(hass, ws_cancel_hold)
+    websocket_api.async_register_command(hass, ws_advance)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "climate_control/get"})
@@ -184,4 +185,19 @@ async def ws_cancel_hold(hass, connection, msg):
         connection.send_error(msg["id"], "not_found", "Unknown room")
         return
     await m.cancel_hold(msg["room"])
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "climate_control/advance", vol.Required("room"): str})
+@websocket_api.async_response
+async def ws_advance(hass, connection, msg):
+    m = _manager(hass)
+    if m is None or msg["room"] not in m.rooms:
+        connection.send_error(msg["id"], "not_found", "Unknown room")
+        return
+    try:
+        await m.advance(msg["room"])
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
     connection.send_result(msg["id"], {"ok": True})

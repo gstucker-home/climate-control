@@ -234,6 +234,26 @@ class Manager:
         self._save()
         self.evaluate_boiler()
 
+    async def advance(self, key: str) -> None:
+        """Jump to the next schedule step's temperature now, until the step after it starts (like Wiser's Advance Schedule)."""
+        rs = self.room_state(key)
+        if key not in self.rooms or self.cooling_mode or self.data["away"] or not (rs["enabled"] and rs["ha"]):
+            raise ValueError("Advance schedule works on a room that follows Climate Control's schedule, in heating mode")
+        now = dt_util.now()
+        steps = rs["steps"]
+        nxt = next_change(steps, now)
+        if nxt is None:
+            raise ValueError("This room has no schedule steps")
+        temp = active_temp(steps, nxt)
+        after = next_change(steps, nxt)
+        end = after if after is not None else nxt + timedelta(hours=24)
+        if temp is None:
+            raise ValueError("The next schedule step has no temperature")
+        self.data.setdefault("holds", {})[key] = {"temp": float(temp), "until": dt_util.as_utc(end).isoformat(), "mode": "heat"}
+        self._save()
+        await self.apply_room(key)
+        self.evaluate_boiler()
+
     async def _end_boost(self, key: str) -> None:
         b = self.data.get("boosts", {}).pop(key, None)
         if not b:
