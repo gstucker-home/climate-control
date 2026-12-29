@@ -43,7 +43,7 @@ class Manager:
         out = {}
         for r in self.opts.get(CONF_ROOMS, []):
             climates = list(r.get(CONF_CLIMATES) or ([r[CONF_CLIMATE]] if r.get(CONF_CLIMATE) else []))
-            out[slugify(r[CONF_ROOM_NAME])] = {"name": r[CONF_ROOM_NAME], "climates": climates, "climate": climates[0] if climates else None, "sensor": r.get(CONF_SENSOR), "ac": r.get(CONF_AC), "cool": r.get(CONF_COOL)}
+            out[slugify(r[CONF_ROOM_NAME])] = {"name": r[CONF_ROOM_NAME], "climates": climates, "climate": climates[0] if climates else None, "sensor": r.get(CONF_SENSOR), "ac": r.get(CONF_AC)}
         return out
 
     @property
@@ -71,7 +71,6 @@ class Manager:
         if on == bool(self.data.get("cool_mode")):
             return
         self.data["cool_mode"] = on
-        self.data.setdefault("cooling", {}).clear()
         self._save()
         for key in self.rooms:
             if self.room_state(key)["ha"]:
@@ -110,7 +109,7 @@ class Manager:
             return "idle"
         st = self._usable(ac)
         if self.cooling_mode:
-            return "cool" if st is not None and self._cooling(key, st) else "standby"
+            return "cool" if st is not None and "cool" in st.attributes.get("hvac_modes", []) and self.scheduled_cool(key) is not None else "standby"
         if st is None:
             return "gas"
         wanted, lowest = self.scheduled_temp(key), st.attributes.get("min_temp")
@@ -118,28 +117,13 @@ class Manager:
             return "gas"  # the unit cannot heat to a setpoint this low (for example a 10 degree setback)
         return "ac" if self.energy()["cheapest"] == "ac" else "gas"
 
-    def _cooling(self, key: str, st) -> bool:
-        """Cooling with hysteresis: starts COOL_START degrees above the room's limit, stops when back at it."""
-        state = self.data.setdefault("cooling", {})
-        limit = self.rooms[key]["cool"]
-        if not self.cooling_mode or limit is None or "cool" not in st.attributes.get("hvac_modes", []):
-            state[key] = False
-            return False
-        sensor = self.rooms[key]["sensor"]
-        temp = self._number(sensor) if sensor else None
-        if temp is None:
-            try:
-                temp = float(st.attributes.get("current_temperature"))
-            except (TypeError, ValueError):
-                return bool(state.get(key))
-        limit = float(limit)
-        on = bool(state.get(key))
-        if on and temp <= float(limit):
-            on = False
-        elif not on and temp >= float(limit) + COOL_START:
-            on = True
-        state[key] = on
-        return on
+    def cool_steps(self, key: str) -> dict:
+        return self.room_state(key).setdefault("cool_steps", clean_steps({}))
+
+    def scheduled_cool(self, key: str):
+        """Cooling target from the room's cooling schedule; None (a gap, or a step set to 0 = off) means the AC stays off."""
+        t = active_temp(self.cool_steps(key), dt_util.now())
+        return None if t is None or t <= 0 else t
 
     def energy_sources(self) -> list[str]:
         return [e for e in (self.opts.get(CONF_OUTSIDE), self.opts.get(CONF_BATTERY_SOC)) if e]
@@ -221,7 +205,7 @@ class Manager:
         if method == "cool":
             if st.state != "cool":
                 await self._climate("set_hvac_mode", ac, hvac_mode="cool")
-            target = max(float(st.attributes.get("min_temp", 0) or 0), float(self.rooms[key]["cool"]))
+            target = max(float(st.attributes.get("min_temp", 0) or 0), self.scheduled_cool(key))
             if st.attributes.get("temperature") != target:
                 await self._climate("set_temperature", ac, temperature=target)
         elif method == "standby":
@@ -280,8 +264,8 @@ class Manager:
         await self.apply_room(key, force=True)
         self.evaluate_boiler()
 
-    async def set_steps(self, key: str, steps: dict) -> None:
-        self.room_state(key)["steps"] = clean_steps(steps)
+    async def set_steps(self, key: str, steps: dict, kind: str = "heat") -> None:
+        self.room_state(key)["cool_steps" if kind == "cool" else "steps"] = clean_steps(steps)
         self._save()
         await self.apply_room(key)
 

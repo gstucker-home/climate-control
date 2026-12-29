@@ -75,7 +75,7 @@ class ClimateControlPanel extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this.tab = "control"; this._data = null; this._last = 0; this._cards = {};
-    this._edit = { room: null, day: "mon", steps: null, dirty: false }; this._pop = null; this._err = null;
+    this._edit = { room: null, kind: "heat", day: "mon", steps: null, dirty: false }; this._pop = null; this._err = null;
     this.shadowRoot.addEventListener("click", (e) => this._click(e));
     this.shadowRoot.addEventListener("change", (e) => this._change(e));
   }
@@ -106,7 +106,8 @@ class ClimateControlPanel extends HTMLElement {
   }
   _pick(key) {
     const r = this._data.rooms.find((x) => x.key === key);
-    this._edit = { room: key, day: this._edit.day || "mon", steps: r ? JSON.parse(JSON.stringify(r.steps)) : null, dirty: false };
+    const kind = r && r.ac && this._edit.kind === "cool" ? "cool" : "heat";
+    this._edit = { room: key, kind, day: this._edit.day || "mon", steps: r ? JSON.parse(JSON.stringify(kind === "cool" ? r.cool_steps : r.steps)) : null, dirty: false };
   }
   _st(id) { return id ? this._hass.states[id] : undefined; }
   _ok(id) { const s = this._st(id); return s && s.state !== "unavailable" && s.state !== "unknown" ? s : null; }
@@ -196,7 +197,7 @@ class ClimateControlPanel extends HTMLElement {
           const acLine = (ms ? `Heating with: <b>${esc(ms.state)}</b>` : "") + (ac ? `<br>Air conditioner: ${ac.state === "off" ? "off" : (ac.attributes.current_temperature ?? "–") + " °C → " + (ac.attributes.temperature ?? "–") + " °C" + (ac.attributes.hvac_action ? ", " + esc(ac.attributes.hvac_action) : "")}` : "");
           const coolOn = d.cooling_entity && (this._st(d.cooling_entity) || {}).state === "on";
           const modeLine = x.r.ac && d.cooling_entity ? `<br><span class="sub">Mode (applies to the whole house):</span> <button class="bt ${coolOn ? "" : "on"}" data-m="heat">Heat</button> <button class="bt ${coolOn ? "on" : ""}" data-m="cool">Cool</button>` : "";
-          const coolLine = modeLine + (x.r.ac ? `<br>Cools above (in Cooling mode): <b>${x.r.cool == null ? "off" : x.r.cool + " °C"}</b> <a href="#" class="cl">change</a>` : "");
+          const coolLine = modeLine;
           oth.innerHTML = (acLine ? acLine + coolLine + "<br>" : "") + x.r.climates.slice(1).map((c) => { const st = this._st(c), a = st ? st.attributes : {}; return st ? `${esc(a.friendly_name || c)}: ${a.current_temperature ?? "–"} °C → ${a.temperature ?? "–"} °C` : ""; }).join("<br>") + (x.r.sensor && this._ok(x.r.sensor) ? `<br>Room sensor: ${this._st(x.r.sensor).state} °C` : "");
           oth.querySelectorAll("button[data-m]").forEach((btn) => btn.onclick = async () => {
             const toCool = btn.dataset.m === "cool";
@@ -204,15 +205,6 @@ class ClimateControlPanel extends HTMLElement {
             if (toCool && !window.confirm("Switch the whole house to COOLING?\n\nHeating stops in every room (radiator valves are held at frost) and the air conditioners cool rooms that have a 'Cools above' limit.")) return;
             await this._hass.callService("switch", toCool ? "turn_on" : "turn_off", {}, { entity_id: d.cooling_entity });
           });
-          const cl = oth.querySelector(".cl");
-          if (cl) cl.onclick = async (ev) => {
-            ev.preventDefault();
-            const v = window.prompt(`Cool ${x.r.name} with the air conditioner above what temperature (°C)? It is kept at least 1 °C above the room's heating schedule. Leave empty for no cooling.`, x.r.cool ?? "");
-            if (v === null) return;
-            const n = v.trim() === "" ? null : Number(v);
-            if (n !== null && !(n >= 16 && n <= 30)) { window.alert("Enter a temperature from 16 to 30."); return; }
-            try { await this._hass.callWS({ type: "climate_control/set_cool", room: x.r.key, value: n }); } catch (e) { window.alert("Could not save: " + (e.message || "error")); }
-          };
         });
       },
     };
@@ -225,15 +217,17 @@ class ClimateControlPanel extends HTMLElement {
     const en = (this._st(r.enabled_entity) || {}).state === "on", ha = (this._st(r.ha_entity) || {}).state === "on";
     const sp = this._ok(r.setpoint_entity);
     let h = `<div class="chips">${d.rooms.map((x) => `<button class="chip ${x.key === e.room ? "on" : ""}" data-act="room" data-k="${x.key}">${esc(x.name)}</button>`).join("")}</div>`;
+    const cool = e.kind === "cool";
+    if (r.ac && d.cooling_entity) h += `<div class="chips"><button class="chip ${cool ? "" : "on"}" data-act="kind" data-k="heat">Heating schedule</button><button class="chip ${cool ? "on" : ""}" data-act="kind" data-k="cool">Cooling schedule</button></div><div class="sub" style="margin:-4px 0 8px">${cool ? "Used only in Cooling mode. The air conditioner holds each temperature until the next step. Set a step to 0 for off, and an empty gap also means off." : "Used in Heating mode."}</div>`;
     h += `<div class="card"><div class="row"><span><b>${esc(r.name)}</b><div class="sub">${ha ? "Following this schedule" : "Schedule not active: the thermostat follows its own programme"}${sp ? ` · now ${sp.state} °C` : ""}</div></span><span style="display:flex;gap:16px;align-items:center"><span class="sub">Enabled</span><button class="sw ${en ? "on" : ""}" data-act="flag" data-e="${r.enabled_entity}"></button><span class="sub">Use this schedule</span><button class="sw ${ha ? "on" : ""}" data-act="flag" data-e="${r.ha_entity}"></button></span></div></div>`;
     h += `<div class="card"><div class="week">`;
     DAYS.forEach((day) => {
-      h += `<div>${DN[day]}</div><div class="bar ${e.day === day ? "sel" : ""}" data-act="day" data-d="${day}">${segments(e.steps, day).map((s) => `<div class="seg" style="left:${(s.from / 14.4).toFixed(2)}%;width:${((s.to - s.from) / 14.4).toFixed(2)}%;background:hsl(${hue(s.temp)},60%,38%)">${s.to - s.from > 80 ? s.temp : ""}</div>`).join("")}</div>`;
+      h += `<div>${DN[day]}</div><div class="bar ${e.day === day ? "sel" : ""}" data-act="day" data-d="${day}">${segments(e.steps, day).map((s) => `<div class="seg" style="left:${(s.from / 14.4).toFixed(2)}%;width:${((s.to - s.from) / 14.4).toFixed(2)}%;background:hsl(${hue(s.temp)},60%,38%)">${s.to - s.from > 80 ? (s.temp === 0 ? "Off" : s.temp) : ""}</div>`).join("")}</div>`;
     });
     h += `<div class="axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></div></div>`;
     const steps = (e.steps[e.day] || []).slice().sort((a, b) => mins(a.start) - mins(b.start));
     h += `<div class="card"><h2>${DN[e.day]} steps</h2><div class="sub" style="margin-bottom:6px">Each step runs until the next one starts. A day with no steps carries on from the previous day.</div>`;
-    h += steps.map((s, i) => `<div class="row"><span>From <input type="time" data-act="stime" data-i="${i}" value="${s.start}"> set to <input type="number" data-act="stemp" data-i="${i}" step="0.5" min="4" max="30" value="${s.temp}"> °C</span><button class="bt" data-act="sdel" data-i="${i}">Delete</button></div>`).join("") || `<div class="sub">No steps for this day.</div>`;
+    h += steps.map((s, i) => `<div class="row"><span>From <input type="time" data-act="stime" data-i="${i}" value="${s.start}"> set to <input type="number" data-act="stemp" data-i="${i}" step="0.5" min="${cool ? 0 : 4}" max="30" value="${s.temp}"> °C</span><button class="bt" data-act="sdel" data-i="${i}">Delete</button></div>`).join("") || `<div class="sub">No steps for this day.</div>`;
     h += `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="bt" data-act="sadd">Add step</button><button class="bt" data-act="copy" data-to="weekdays">Copy to weekdays</button><button class="bt" data-act="copy" data-to="weekend">Copy to weekend</button><button class="bt" data-act="copy" data-to="all">Copy to all days</button><span style="flex:1"></span>${e.dirty ? `<button class="bt" data-act="revert">Revert</button><button class="bt on" data-act="save">Save</button>` : `<span class="sub">Saved</span>`}</div></div>`;
     const others = d.rooms.filter((x) => x.key !== e.room), sel = this._copySel || (this._copySel = new Set());
     [...sel].forEach((k) => { if (!others.find((x) => x.key === k)) sel.delete(k); });
@@ -423,13 +417,14 @@ class ClimateControlPanel extends HTMLElement {
     if (a === "tab") { this.tab = el.dataset.t; this._pop = null; this._shell(); }
     else if (a === "flag") { await this._toggle(el.dataset.e); setTimeout(() => this._view(), 500); }
     else if (a === "room") { this._pick(el.dataset.k); this._view(); }
+    else if (a === "kind") { if (ed.dirty && !confirm("Discard your unsaved changes?")) return; this._edit.kind = el.dataset.k; this._pick(ed.room); this._view(); }
     else if (a === "day") { ed.day = el.dataset.d; this._view(); }
-    else if (a === "sadd") { day().push({ start: "07:00", temp: 20 }); ed.dirty = true; this._view(); }
+    else if (a === "sadd") { day().push({ start: "07:00", temp: ed.kind === "cool" ? 22 : 20 }); ed.dirty = true; this._view(); }
     else if (a === "sdel") { const l = (ed.steps[ed.day] || []).slice().sort((x, y) => mins(x.start) - mins(y.start)); l.splice(+el.dataset.i, 1); ed.steps[ed.day] = l; ed.dirty = true; this._view(); }
     else if (a === "copy") { const to = { weekdays: DAYS.slice(0, 5), weekend: DAYS.slice(5), all: DAYS }[el.dataset.to]; to.forEach((x) => { if (x !== ed.day) ed.steps[x] = JSON.parse(JSON.stringify(ed.steps[ed.day] || [])); }); ed.dirty = true; this._view(); }
     else if (a === "revert") { this._pick(ed.room); this._view(); }
     else if (a === "save") {
-      try { await this._hass.callWS({ type: "climate_control/set_steps", room: ed.room, steps: ed.steps }); ed.dirty = false; await this._load(); }
+      try { await this._hass.callWS({ type: "climate_control/set_steps", room: ed.room, kind: ed.kind, steps: ed.steps }); ed.dirty = false; await this._load(); }
       catch (err) { alert("Could not save: " + (err.message || err)); }
     }
     else if (a === "pop") { this._pop = +el.dataset.i; this._view(); }
@@ -440,10 +435,10 @@ class ClimateControlPanel extends HTMLElement {
     else if (a === "cpall") { const others = this._data.rooms.filter((x) => x.key !== ed.room), sel = this._copySel || (this._copySel = new Set()); if (sel.size === others.length) sel.clear(); else others.forEach((x) => sel.add(x.key)); this._view(); }
     else if (a === "cpgo") {
       const targets = this._data.rooms.filter((x) => this._copySel && this._copySel.has(x.key));
-      const hasTimes = targets.filter((x) => DAYS.some((dd) => (x.steps[dd] || []).length));
+      const src = (x) => (ed.kind === "cool" ? x.cool_steps : x.steps) || {}, hasTimes = targets.filter((x) => DAYS.some((dd) => (src(x)[dd] || []).length));
       if (hasTimes.length && !confirm("Replace the existing schedule of " + hasTimes.map((x) => x.name).join(", ") + "?")) return;
       try {
-        for (const t of targets) await this._hass.callWS({ type: "climate_control/set_steps", room: t.key, steps: ed.steps });
+        for (const t of targets) await this._hass.callWS({ type: "climate_control/set_steps", room: t.key, kind: ed.kind, steps: ed.steps });
         this._copySel.clear(); const keep = ed.dirty ? JSON.parse(JSON.stringify(ed.steps)) : null; await this._load(); if (keep) { this._edit.steps = keep; this._edit.dirty = true; } this._view();
       } catch (err) { alert("Could not copy: " + (err.message || err)); }
     }
