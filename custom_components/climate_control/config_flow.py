@@ -70,6 +70,8 @@ def _settings_schema(o):
         vol.Required(CONF_MIN_ON, default=o.get(CONF_MIN_ON, 3)): sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=30, step=1, unit_of_measurement="min")),
         vol.Required(CONF_MIN_OFF, default=o.get(CONF_MIN_OFF, 1)): sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=30, step=1, unit_of_measurement="min")),
         vol.Required(CONF_OFF_DELAY, default=o.get(CONF_OFF_DELAY, 1)): sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=30, step=1, unit_of_measurement="min")),
+        vol.Required(CONF_HEAT_START_GAP, default=o.get(CONF_HEAT_START_GAP, 0.5)): sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=3, step=0.1, unit_of_measurement="°C")),
+        vol.Required(CONF_HEAT_STOP_GAP, default=o.get(CONF_HEAT_STOP_GAP, 0.0)): sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=3, step=0.1, unit_of_measurement="°C")),
     })
 
 
@@ -79,6 +81,7 @@ def _clean(user_input):
 
 
 PRICE_KEYS = [CONF_GAS_PRICE, CONF_BOILER_EFF, CONF_RATE_DAY, CONF_RATE_NIGHT, CONF_NIGHT_START, CONF_NIGHT_END, CONF_RATE_PEAK, CONF_PEAK_START, CONF_PEAK_END]
+USAGE_KEYS = [CONF_GAS_METER, CONF_ELEC_METER]
 BATTERY_KEYS = [CONF_BATTERY, CONF_BATTERY_SOC, CONF_BATTERY_PSENSOR, CONF_BATTERY_MAX_KW, CONF_BATTERY_RT, CONF_BATTERY_RESERVE]
 AC_KEYS = [CONF_OUTSIDE, CONF_AC_UNITS, CONF_SWAP]
 
@@ -151,6 +154,13 @@ def _prices_schema(o):
     })
 
 
+def _usage_schema(o):
+    return vol.Schema({
+        _opt(o, CONF_GAS_METER): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="energy")),
+        _opt(o, CONF_ELEC_METER): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="energy")),
+    })
+
+
 def _battery_schema(o):
     return vol.Schema({
         vol.Required(CONF_BATTERY, default=o.get(CONF_BATTERY, False)): sel.BooleanSelector(),
@@ -175,7 +185,7 @@ class OptionsFlow(config_entries.OptionsFlow):
         return used_climates(self.config_entry.options, skip)
 
     async def async_step_init(self, user_input=None):
-        menu = ["add_all", "add_room", "edit_room", "remove_room", "settings", "manual"]
+        menu = ["add_all", "add_room", "edit_room", "remove_room", "settings", "manual", "usage"]
         if self.config_entry.options.get(CONF_MODE) == MODE_COMBI_AC:
             menu += ["energy", "battery", "ac", "ac_unit"]
         return self.async_show_menu(step_id="init", menu_options=menu)
@@ -249,6 +259,12 @@ class OptionsFlow(config_entries.OptionsFlow):
             self._unit = self._queue.pop(0)
             return self._unit_form(merged)
         return self.async_create_entry(data=merged)
+
+    async def async_step_usage(self, user_input=None):
+        base = self._base()
+        if user_input is not None:
+            return self.async_create_entry(data=_merge(base, user_input, USAGE_KEYS))
+        return self.async_show_form(step_id="usage", data_schema=_usage_schema(base))
 
     async def async_step_manual(self, user_input=None):
         o = dict(self.config_entry.options)

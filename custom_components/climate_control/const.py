@@ -5,6 +5,8 @@ CONF_FROST = "frost_temp"
 CONF_MIN_ON = "min_on_minutes"
 CONF_MIN_OFF = "min_off_minutes"
 CONF_OFF_DELAY = "off_delay_minutes"
+CONF_HEAT_START_GAP = "heat_start_gap"  # degrees below target before a room may call the boiler
+CONF_HEAT_STOP_GAP = "heat_stop_gap"    # degrees above target before it stops calling
 CONF_ROOMS = "rooms"
 CONF_ROOM_NAME = "name"
 CONF_CLIMATE = "climate_entity"  # legacy single thermostat
@@ -37,6 +39,8 @@ CONF_BOOST_DELTA = "boost_delta"      # degrees added by the Boost button
 CONF_BOOST_MINUTES = "boost_minutes"  # how long a boost lasts
 HOLD_MINUTES, BOOST_DELTA, BOOST_MINUTES = 60, 2.0, 60
 SOURCES = {"auto": "Automatic", "ac": "Air conditioner", "gas": "Gas"}
+CONF_GAS_METER = "gas_meter_sensor"          # yesterday's gas use in kWh (for example from the Octopus integration)
+CONF_ELEC_METER = "electricity_meter_sensor"  # yesterday's electricity use in kWh
 CONF_AC_PROFILES = "ac_profiles"  # per air conditioner: {entity_id: {cop_table, ac_draw_w}}
 CONF_AC_UNITS = "ac_units"  # climate entities that are air conditioners, never boiler thermostats
 CONF_AC = "ac_climate"      # per room: which air conditioner heats it
@@ -44,7 +48,7 @@ SWAP_MINUTES = 15           # default minimum time between switching heating met
 CONF_SWAP = "swap_minutes"
 DEFAULT_COP_TABLE = "7: 4.5, 2: 3.8, -2: 3.3, -7: 2.8"
 DEFAULTS = {
-    CONF_FROST: 7.0, CONF_MIN_ON: 3, CONF_MIN_OFF: 1, CONF_OFF_DELAY: 1,
+    CONF_FROST: 7.0, CONF_MIN_ON: 3, CONF_MIN_OFF: 1, CONF_OFF_DELAY: 1, CONF_HEAT_START_GAP: 0.5, CONF_HEAT_STOP_GAP: 0.0,
     CONF_MODE: MODE_COMBI,
     CONF_GAS_PRICE: 7.0, CONF_BOILER_EFF: 80, CONF_RATE_DAY: 28.0, CONF_RATE_NIGHT: 12.0,
     CONF_NIGHT_START: "00:30:00", CONF_NIGHT_END: "07:30:00", CONF_RATE_PEAK: 0.0, CONF_BATTERY_MAX_KW: 0.0, CONF_AC_DRAW_W: 1000, CONF_PEAK_START: "16:00:00", CONF_PEAK_END: "19:00:00", CONF_COP_TABLE: DEFAULT_COP_TABLE,

@@ -10,7 +10,9 @@
           "min_on_minutes": "Minimum boiler on time",
           "min_off_minutes": "Minimum boiler off time",
           "off_delay_minutes": "Delay before switching off",
-          "heating_mode": "Heating type"
+          "heating_mode": "Heating type",
+          "heat_start_gap": "Start heating when this far below target (°C)",
+          "heat_stop_gap": "Stop heating when this far above target (°C)"
         },
         "data_description": {
           "boiler_switch": "The switch that turns your boiler on and off (for example the Shelly wired to the boiler). Climate Control switches it on when any room needs heat.",
@@ -18,7 +20,9 @@
           "min_on_minutes": "Once the boiler has been switched on, it stays on for at least this many minutes. Stops it switching on and off in short bursts.",
           "min_off_minutes": "Once the boiler has been switched off, it stays off for at least this many minutes before it can switch on again.",
           "off_delay_minutes": "When no room needs heat any more, wait this many minutes before switching the boiler off.",
-          "heating_mode": "Boiler only: rooms are heated by the boiler. Boiler and air conditioning: Climate Control also uses air conditioners and picks whichever is cheaper to heat each room."
+          "heating_mode": "Boiler only: rooms are heated by the boiler. Boiler and air conditioning: Climate Control also uses air conditioners and picks whichever is cheaper to heat each room.",
+          "heat_start_gap": "A room only calls the boiler once it is at least this many degrees below its target, so it does not fire up for 0.1 °C. Once calling, it carries on until it reaches the stop point. 0 means any shortfall calls for heat.",
+          "heat_stop_gap": "Once a room is calling for heat, it keeps calling until it is this many degrees above its target. 0 means it stops when the target is reached. A small value like 0.2 gives the boiler longer, less frequent runs."
         }
       },
       "energy": {
@@ -115,7 +119,8 @@
           "battery": "Home battery",
           "ac": "Air conditioning",
           "ac_unit": "Air conditioner details (COP and draw)",
-          "manual": "Manual changes and boost"
+          "manual": "Manual changes and boost",
+          "usage": "Energy usage sensors"
         }
       },
       "settings": {
@@ -126,7 +131,9 @@
           "min_on_minutes": "Minimum boiler on time",
           "min_off_minutes": "Minimum boiler off time",
           "off_delay_minutes": "Delay before switching off",
-          "heating_mode": "Heating type"
+          "heating_mode": "Heating type",
+          "heat_start_gap": "Start heating when this far below target (°C)",
+          "heat_stop_gap": "Stop heating when this far above target (°C)"
         },
         "data_description": {
           "boiler_switch": "The switch that turns your boiler on and off (for example the Shelly wired to the boiler). Climate Control switches it on when any room needs heat.",
@@ -134,7 +141,9 @@
           "min_on_minutes": "Once the boiler has been switched on, it stays on for at least this many minutes. Stops it switching on and off in short bursts.",
           "min_off_minutes": "Once the boiler has been switched off, it stays off for at least this many minutes before it can switch on again.",
           "off_delay_minutes": "When no room needs heat any more, wait this many minutes before switching the boiler off.",
-          "heating_mode": "Boiler only: rooms are heated by the boiler. Boiler and air conditioning: Climate Control also uses air conditioners and picks whichever is cheaper to heat each room."
+          "heating_mode": "Boiler only: rooms are heated by the boiler. Boiler and air conditioning: Climate Control also uses air conditioners and picks whichever is cheaper to heat each room.",
+          "heat_start_gap": "A room only calls the boiler once it is at least this many degrees below its target, so it does not fire up for 0.1 °C. Once calling, it carries on until it reaches the stop point. 0 means any shortfall calls for heat.",
+          "heat_stop_gap": "Once a room is calling for heat, it keeps calling until it is this many degrees above its target. 0 means it stops when the target is reached. A small value like 0.2 gives the boiler longer, less frequent runs."
         }
       },
       "add_room": {
@@ -295,6 +304,18 @@
         "data_description": {
           "hold_minutes": "How long a temperature you set by hand is kept, in minutes. It ends sooner if the next schedule step starts first. 0 means the schedule takes over again at once.",
           "boost_delta": "How many degrees the Boost buttons (30 min, 1 h, 2 h, 3 h) on every room card add to the room's temperature. Works on any make of thermostat. For a room Climate Control does not schedule, the old target is put back afterwards."
+        }
+      },
+      "usage": {
+        "title": "Energy usage sensors",
+        "description": "Sensors that report how much gas and electricity the whole house used yesterday, in kWh (for example from the Octopus Energy integration, the 'previous accumulative consumption' sensors). Climate Control uses them for the daily figures on the Usage tab. Both are optional.",
+        "data": {
+          "gas_meter_sensor": "Gas used yesterday (kWh)",
+          "electricity_meter_sensor": "Electricity used yesterday (kWh)"
+        },
+        "data_description": {
+          "gas_meter_sensor": "An energy sensor in kWh holding the whole house's gas use for the previous day. Gas also covers hot water and cooking, so Climate Control works out the heating share from the boiler's run time.",
+          "electricity_meter_sensor": "An energy sensor in kWh holding the whole house's electricity use for the previous day. Shown for reference next to the air conditioners' own measured use."
         }
       }
     },

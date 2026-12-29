@@ -115,7 +115,7 @@ class ClimateControlPanel extends HTMLElement {
   _ok(id) { const s = this._st(id); return s && s.state !== "unavailable" && s.state !== "unknown" ? s : null; }
 
   _shell() {
-    const tabs = [["control", "Control"], ["schedules", "Schedules"], ["status", "Status"], ["settings", "Settings"]];
+    const tabs = [["control", "Control"], ["schedules", "Schedules"], ["status", "Status"], ["usage", "Usage"], ["settings", "Settings"]];
     this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="top"><h1>Climate Control</h1>${tabs.map((t) => `<button class="tab ${this.tab === t[0] ? "on" : ""}" data-act="tab" data-t="${t[0]}">${t[1]}</button>`).join("")}</div><div class="wrap" id="view"></div>`;
     this._view(true);
   }
@@ -129,6 +129,7 @@ class ClimateControlPanel extends HTMLElement {
     if (this.tab === "control") { if (force || !v.firstChild || !v.querySelector(".rooms")) this._control(v); else this._ctl.update(); }
     else if (this.tab === "schedules") this._schedules(v);
     else if (this.tab === "status") this._status(v);
+    else if (this.tab === "usage") this._usage(v);
     else this._settings(v);
   }
 
@@ -227,7 +228,7 @@ class ClimateControlPanel extends HTMLElement {
         const dem = (this._st(d.demand_entity) || {}).state === "on";
         const boiler = (this._st(d.boiler) || {}).state;
         const np = (this._pending || []).length;
-        const calling = away ? [] : d.rooms.filter((r) => r.climates.some((c) => (this._st(c) || { attributes: {} }).attributes.hvac_action === "heating")).map((r) => r.name);
+        const calling = away ? [] : (d.calling || []);
         const cool = !!d.cooling_entity && (this._st(d.cooling_entity) || {}).state === "on";
         const modeBtns = d.cooling_entity ? `<div class="row"><span>Mode<div class="sub">Applies to the whole house. Cooling stops all heating in every room.</div></span><span><button class="bt ${cool ? "" : "on"}" data-md="heat" title="Normal heating: the heating schedules run, gas or the air conditioner, and nothing cools.">Heating</button> <button class="bt ${cool ? "on" : ""}" data-md="cool" title="Cooling: no room is heated (radiator valves held at frost) and the air conditioners follow their cooling schedules.">Cooling</button></span></div>` : "";
         const awayRow = `<div class="row"><span title="Works in both heating and cooling mode: turns every air conditioner off and holds every radiator at the frost temperature, so the boiler only runs to stop the house freezing. Controls are locked until Away mode is switched off.">Away mode<div class="sub">Heating and cooling: air conditioners off, radiators held at frost protection</div></span><button class="sw ${away ? "on" : ""}" data-act="flag" data-e="${d.away_entity}"></button></div>`;
@@ -278,6 +279,52 @@ class ClimateControlPanel extends HTMLElement {
       },
     };
     this._ctl.hass(this._hass); this._ctl.update();
+  }
+
+  /* ---------- Usage ---------- */
+  _usage(v) {
+    const u = this._usageData;
+    if (!u || Date.now() - (this._usageAt || 0) > 30000) {
+      if (!this._usageBusy) {
+        this._usageBusy = true;
+        this._hass.callWS({ type: "climate_control/usage" }).then((r) => { this._usageData = r; this._usageAt = Date.now(); this._usageBusy = false; this._usageErr = null; if (this.tab === "usage") this._view(); })
+          .catch((e) => { this._usageBusy = false; this._usageAt = Date.now(); this._usageErr = (e && e.message) || "error"; if (this.tab === "usage") this._view(); });
+      }
+    }
+    if (!u) { v.innerHTML = `<div class="card">${this._usageErr ? "Usage is not available: " + esc(this._usageErr) : "Loading…"}</div>`; return; }
+    const iso = (t) => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+    const P = this._period || "today", now = Date.now();
+    const from = { today: iso(new Date(now)), yesterday: iso(new Date(now - 864e5)), "7": iso(new Date(now - 6 * 864e5)), "30": iso(new Date(now - 29 * 864e5)) }[P];
+    const to = P === "yesterday" ? from : "9999";
+    const days = u.days.filter((d) => d.date >= from && d.date <= to);
+    const sum = (f) => days.reduce((a, d) => a + (f(d) || 0), 0), gbp = (x) => "£" + x.toFixed(2), num = (x, n = 1) => x.toFixed(n);
+    const gasDays = days.filter((d) => d.gas_kwh != null), estDays = days.filter((d) => d.gas_heat_kwh_est != null);
+    const rooms = {}; days.forEach((d) => Object.entries(d.rooms || {}).forEach(([k, m]) => { rooms[k] = (rooms[k] || 0) + m; }));
+    const acs = {}; days.forEach((d) => Object.entries(d.ac || {}).forEach(([k, a]) => { const t = acs[k] || (acs[k] = { kwh: 0, cost: 0, heat: 0, hours: 0 }); t.kwh += a.kwh; t.cost += a.cost; t.heat += a.heat_kwh; t.hours += a.hours; }));
+    const acCost = sum((d) => d.ac_cost), acEq = sum((d) => d.ac_gas_equiv_cost), acHeat = sum((d) => d.ac_heat_kwh), acKwh = sum((d) => d.ac_kwh);
+    const row = (a, b, tip) => `<div class="row"><span${tip ? ` title="${esc(tip)}"` : ""}>${a}</span><span>${b}</span></div>`;
+    let h = `<div class="chips">${[["today", "Today"], ["yesterday", "Yesterday"], ["7", "7 days"], ["30", "30 days"]].map(([k, t]) => `<button class="chip ${P === k ? "on" : ""}" data-act="period" data-p="${k}">${t}</button>`).join("")}</div>`;
+    h += `<div class="card"><h2>Gas heating</h2>` + row("Boiler on for", `${num(sum((d) => d.boiler_hours))} h`, "How long the boiler was called for heat, measured by Climate Control (radiator heating only, not hot water).");
+    if (u.gas_meter) {
+      h += row("Gas used by the whole house", gasDays.length ? `${num(sum((d) => d.gas_kwh))} kWh · ${gbp(sum((d) => d.gas_kwh) * u.gas_price / 100)}` : "not reported yet", "From your gas meter sensor. It arrives a day late and includes hot water and cooking. Cost is the unit rate only, with no standing charge.") +
+        (gasDays.length && gasDays.length < days.length ? `<div class="sub">Octopus has reported ${gasDays.length} of these ${days.length} days so far.</div>` : "");
+    } else h += `<div class="sub">Add your gas sensor under Configure → Energy usage sensors to see gas use here.</div>`;
+    h += row("Estimated gas for heating", estDays.length ? `${num(sum((d) => d.gas_heat_kwh_est))} kWh · ${gbp(sum((d) => d.gas_heat_cost_est))}` : "learning…", "Worked out from the boiler's run time. Needs about a week of days that have both boiler hours and a gas figure, with different amounts of heating, before it can be learned.");
+    h += u.fit ? `<div class="sub">Learned: about ${num(u.fit.per_hour, 1)} kWh of gas per boiler hour, from ${u.fit.days} days.</div>` : `<div class="sub">Not enough days yet to learn how much gas each boiler hour uses.</div>`;
+    h += `</div>`;
+    const keys = Object.keys(acs);
+    if (keys.length) {
+      h += `<div class="card"><h2>Air conditioners</h2>` + keys.map((k) => row(esc(u.rooms[k] || k), `${num(acs[k].kwh, 2)} kWh · ${gbp(acs[k].cost)}`, `Measured by the power sensor. About ${num(acs[k].heat, 1)} kWh of heat delivered, running ${num(acs[k].hours, 1)} h.`)).join("") +
+        row("Total electricity", `${num(acKwh, 2)} kWh · ${gbp(acCost)}`, "Priced at the rate in force each minute: day, night, peak, or battery.") +
+        row("Heat delivered", `${num(acHeat, 1)} kWh`, "Estimated from each unit's COP at the outside temperature.") +
+        row("Same heat on gas would cost", gbp(acEq), "The heat delivered, divided by the boiler efficiency, at the gas price.") +
+        row("Saving against gas", `<b style="color:${acEq - acCost >= 0 ? "var(--success-color,#4caf50)" : "var(--error-color,#db4437)"}">${acEq - acCost >= 0 ? "" : "−"}${gbp(Math.abs(acEq - acCost))}</b>`) + `</div>`;
+    }
+    const rk = Object.keys(rooms).sort((a, b) => rooms[b] - rooms[a]);
+    h += `<div class="card"><h2>Rooms calling for heat</h2>` + (rk.length ? rk.map((k) => row(esc(u.rooms[k] || k), `${num(rooms[k] / 60)} h`)).join("") : `<div class="sub">No room has called for heat in this period.</div>`) + `</div>`;
+    if (u.elec_meter) h += `<div class="card"><h2>Whole-house electricity</h2>` + row("Used", days.some((d) => d.elec_kwh != null) ? `${num(sum((d) => d.elec_kwh))} kWh` : "not reported yet", "From your electricity meter sensor, for reference.") + `</div>`;
+    h += `<div class="sub" style="margin:8px 4px">Measured by Climate Control from the day it was installed. Gas and electricity totals from the meter arrive a day late.</div>`;
+    v.innerHTML = h;
   }
 
   /* ---------- Schedules ---------- */
@@ -507,6 +554,7 @@ class ClimateControlPanel extends HTMLElement {
     else if (a === "pop") { this._pop = +el.dataset.i; this._view(); }
     else if (a === "close") { this._pop = null; this._view(); }
     else if (a === "ident") { const id = el.dataset.e, s = this._st(id), btn = id.startsWith("button."); await this._hass.callService(btn ? "button" : "switch", btn ? "press" : s.state === "on" ? "turn_off" : "turn_on", { entity_id: id }); setTimeout(() => this._view(), 600); }
+    else if (a === "period") { this._period = el.dataset.p; this._view(); }
     else if (a === "info") { this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: el.dataset.e }, bubbles: true, composed: true })); }
     else if (a === "cpsel") { const sel = this._copySel || (this._copySel = new Set()); sel.has(el.dataset.k) ? sel.delete(el.dataset.k) : sel.add(el.dataset.k); this._view(); }
     else if (a === "cpall") { const others = this._data.rooms.filter((x) => x.key !== ed.room), sel = this._copySel || (this._copySel = new Set()); if (sel.size === others.length) sel.clear(); else others.forEach((x) => sel.add(x.key)); this._view(); }

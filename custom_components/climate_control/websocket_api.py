@@ -28,6 +28,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_boost)
     websocket_api.async_register_command(hass, ws_cancel_hold)
     websocket_api.async_register_command(hass, ws_advance)
+    websocket_api.async_register_command(hass, ws_usage)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "climate_control/get"})
@@ -52,7 +53,7 @@ def ws_get(hass, connection, msg):
         "min_off": m.opts.get("min_off_minutes"),
         "off_delay": m.opts.get("off_delay_minutes"),
         "entry_id": eid,
-        "ac_mode": m.ac_mode,
+        "ac_mode": m.ac_mode, "calling": [m.rooms[k]["name"] for k in m.calling_rooms()] if not m.data["away"] else [],
         "boost_delta": m.opts.get(CONF_BOOST_DELTA, BOOST_DELTA),
         "cooling_entity": ent("switch", "cooling_mode") if m.ac_mode else None,
         "energy": m.energy() if m.ac_mode else None,
@@ -201,3 +202,13 @@ async def ws_advance(hass, connection, msg):
         connection.send_error(msg["id"], "invalid", str(err))
         return
     connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "climate_control/usage"})
+@websocket_api.async_response
+async def ws_usage(hass, connection, msg):
+    m = _manager(hass)
+    if m is None:
+        connection.send_error(msg["id"], "not_found", "Climate Control is not set up")
+        return
+    connection.send_result(msg["id"], m.usage_report())

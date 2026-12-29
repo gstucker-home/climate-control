@@ -16,7 +16,7 @@ from homeassistant.helpers.event import async_call_later, async_track_state_chan
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util, slugify
 
-from . import cost
+from . import cost, usage
 from .const import *
 from .schedule import DAYS, active_temp, clean_steps, next_change
 
@@ -31,6 +31,7 @@ class Manager:
         self.data: dict = {"away": False, "rooms": {}, "pre_away": {}}
         self._boiler_task: asyncio.Task | None = None
         self._guards: dict[str, callable] = {}
+        self._calling: set = set()  # thermostats currently counted as calling for heat (for the start and stop gap)
         self._unsubs: list = []
         self._ctx = Context()  # every command Climate Control sends carries this, so its own changes are not mistaken for manual ones
         self._last_cmd: dict = {}
@@ -320,6 +321,7 @@ class Manager:
         if self.ac_mode and self.energy_sources():
             self._unsubs.append(async_track_state_change_event(self.hass, self.energy_sources(), self._energy_changed))
         self._ticks = 0
+        self._unsubs.append(async_call_later(self.hass, 30, lambda _n: self._pull_meters()))
         self._unsubs.append(async_call_later(self.hass, 5, self._startup_apply))
         self._unsubs.append(async_track_time_interval(self.hass, self._tick, timedelta(minutes=1)))
         self.evaluate_boiler()
@@ -486,7 +488,81 @@ class Manager:
             if changed:
                 self._store.async_delay_save(lambda: self.data, 2)
 
+    # ---- usage records -------------------------------------------------
+    def _record_usage(self) -> None:
+        """Once a minute: boiler on-time, rooms calling for heat, and each air conditioner's electricity, cost and heat."""
+        now = dt_util.now()
+        day = self.data.setdefault("usage", {}).setdefault(now.date().isoformat(), {})
+        if (self.hass.states.get(self.boiler) or _Dummy).state == "on":
+            day["boiler_min"] = day.get("boiler_min", 0) + 1
+        rooms = day.setdefault("rooms", {})
+        for key, r in self.rooms.items():
+            if any((self._usable(c) or _Dummy).attributes.get("hvac_action") == "heating" for c in r["climates"]):
+                rooms[key] = rooms.get(key, 0) + 1
+        if self.ac_mode:
+            ac_w = sum(w for r in self.rooms.values() if (w := self._watts(r["ac_power"])) is not None)
+            price = cost.electric_price(now, {**DEFAULTS, **self.opts}, self._number(self.opts.get(CONF_BATTERY_SOC)), self._watts(self.opts.get(CONF_BATTERY_PSENSOR)), ac_w)[0]
+            for key, r in self.rooms.items():
+                w = self._watts(r["ac_power"]) if r["ac_power"] else None
+                if w is None:
+                    continue
+                kwh = w / 60000.0
+                rec = day.setdefault("ac", {}).setdefault(key, {"kwh": 0.0, "cost_p": 0.0, "heat_kwh": 0.0, "min": 0})
+                rec["kwh"] += kwh
+                rec["cost_p"] += kwh * price
+                if w >= 150:
+                    rec["min"] += 1
+                if (self._usable(r["ac"]) or _Dummy).attributes.get("hvac_action") == "heating":
+                    cop = self.energy(r["ac"]).get("cop")
+                    if cop:
+                        rec["heat_kwh"] += kwh * cop
+        for old in sorted(self.data["usage"])[:-90]:
+            self.data["usage"].pop(old, None)
+        self._store.async_delay_save(lambda: self.data, 2)
+
+    def _pull_meters(self) -> None:
+        """Yesterday's gas and electricity totals from the energy sensors the user chose, filed under the day they belong to."""
+        for conf, field in ((CONF_GAS_METER, "gas_kwh"), (CONF_ELEC_METER, "elec_kwh")):
+            ent = self.opts.get(conf)
+            st = self._usable(ent) if ent else None
+            if st is None:
+                continue
+            try:
+                val = float(st.state)
+            except ValueError:
+                continue
+            when = dt_util.parse_datetime(str(st.attributes.get("latest_consumption_timestamp", "")))
+            date = dt_util.as_local(when).date() if when else dt_util.now().date() - timedelta(days=1)
+            self.data.setdefault("usage", {}).setdefault(date.isoformat(), {})[field] = round(val, 3)
+
+    def usage_report(self) -> dict:
+        """Daily records (newest first) with the derived figures the panel shows."""
+        days = self.data.get("usage", {})
+        eff, gas_p = float(self.opts.get(CONF_BOILER_EFF, DEFAULTS[CONF_BOILER_EFF])), float(self.opts.get(CONF_GAS_PRICE, DEFAULTS[CONF_GAS_PRICE]))
+        fit = usage.fit([(d.get("boiler_min", 0) / 60.0, d.get("gas_kwh")) for d in days.values() if d.get("gas_kwh") is not None])
+        out = []
+        for date in sorted(days, reverse=True)[:62]:
+            d = days[date]
+            hours = d.get("boiler_min", 0) / 60.0
+            ac = d.get("ac", {})
+            heat = sum(a["heat_kwh"] for a in ac.values())
+            est = fit["per_hour"] * hours if fit else None
+            out.append({
+                "date": date, "boiler_hours": round(hours, 2), "rooms": d.get("rooms", {}),
+                "gas_kwh": d.get("gas_kwh"), "elec_kwh": d.get("elec_kwh"),
+                "gas_heat_kwh_est": None if est is None else round(est, 2),
+                "gas_heat_cost_est": None if est is None else round(est * gas_p / 100, 2),
+                "ac": {k: {"kwh": round(a["kwh"], 3), "cost": round(a["cost_p"] / 100, 2), "heat_kwh": round(a["heat_kwh"], 2), "hours": round(a["min"] / 60, 2)} for k, a in ac.items()},
+                "ac_kwh": round(sum(a["kwh"] for a in ac.values()), 3), "ac_cost": round(sum(a["cost_p"] for a in ac.values()) / 100, 2),
+                "ac_heat_kwh": round(heat, 2), "ac_gas_equiv_cost": round(heat / (eff / 100.0) * gas_p / 100, 2),
+            })
+        return {"days": out, "fit": fit, "gas_price": gas_p, "boiler_eff": eff, "gas_meter": bool(self.opts.get(CONF_GAS_METER)), "elec_meter": bool(self.opts.get(CONF_ELEC_METER)),
+                "rooms": {k: r["name"] for k, r in self.rooms.items()}}
+
     async def _tick(self, _now) -> None:
+        self._record_usage()
+        if self._ticks % 10 == 0:
+            self._pull_meters()
         self._expire_holds()
         await self._expire_boosts()
         self._learn_draw()
@@ -663,17 +739,38 @@ class Manager:
     # ---- boiler --------------------------------------------------------
     def demand(self) -> bool:
         boiler_on = (self.hass.states.get(self.boiler) or _Dummy).state == "on"
+        start, stop = float(self.opts.get(CONF_HEAT_START_GAP, 0.5)), float(self.opts.get(CONF_HEAT_STOP_GAP, 0.0))
+        result = False
         for c in self.all_climates:
             st = self._usable(c)
             if st is None:
+                self._calling.discard(c)
                 continue
             if self.data["away"]:
                 t = st.attributes.get("current_temperature")
                 if isinstance(t, (int, float)) and t < self.frost + (1 if boiler_on else 0):
-                    return True
-            elif st.attributes.get("hvac_action") == "heating":
-                return True
-        return False
+                    result = True
+            elif st.attributes.get("hvac_action") != "heating":
+                self._calling.discard(c)
+            else:
+                cur, tgt = st.attributes.get("current_temperature"), st.attributes.get("temperature")
+                if not isinstance(cur, (int, float)) or not isinstance(tgt, (int, float)):
+                    wants = True  # cannot tell how far off it is: trust the thermostat
+                elif c in self._calling:
+                    wants = cur < tgt + stop  # already calling: carry on until it is this far above the target
+                else:
+                    wants = tgt - cur >= start  # not calling yet: wait until it is far enough below the target
+                if wants:
+                    self._calling.add(c)
+                    result = True
+                else:
+                    self._calling.discard(c)
+        return result
+
+    def calling_rooms(self) -> list[str]:
+        """Keys of the rooms currently calling for heat (after the start and stop gap)."""
+        self.demand()
+        return [k for k, r in self.rooms.items() if any(c in self._calling for c in r["climates"])]
 
     @callback
     def evaluate_boiler(self) -> None:
