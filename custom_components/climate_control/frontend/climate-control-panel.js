@@ -172,7 +172,7 @@ class ClimateControlPanel extends HTMLElement {
       el.innerHTML = `<ha-icon class="lk" icon="mdi:lock"></ha-icon><div class="lockov"></div><div class="ctl"><div class="dial"></div><div class="others sub" style="padding:4px 8px"></div><button class="bt en" data-act="flag" data-e="${r.enabled_entity}"><ha-icon icon="mdi:power"></ha-icon> Enabled</button></div>`;
       grids[r.key].appendChild(el);
       const dial = el.querySelector(".dial");
-      const mk = () => { const c = document.createElement("hui-thermostat-card"); c.setConfig({ type: "thermostat", entity: r.climate, name: r.name }); c.hass = this._hass; dial.appendChild(c); el._dial = c; };
+      const mk = () => { const c = document.createElement("hui-thermostat-card"); c.setConfig({ type: "thermostat", entity: r.climate, name: r.name }); c.hass = this._hass; dial.appendChild(c); el._dial = c; el._dialEnt = r.climate; };
       if (customElements.get("hui-thermostat-card")) mk();
       else Promise.race([customElements.whenDefined("hui-thermostat-card"), new Promise((res) => setTimeout(res, 8000))]).then(() => { if (customElements.get("hui-thermostat-card")) mk(); else dial.innerHTML = `<div class="sub" style="padding:16px">${esc(r.name)}: dial unavailable. Open the thermostat from the Status tab.</div>`; });
       return { r, el };
@@ -187,7 +187,7 @@ class ClimateControlPanel extends HTMLElement {
         const calling = away ? [] : d.rooms.filter((r) => r.climates.some((c) => (this._st(c) || { attributes: {} }).attributes.hvac_action === "heating")).map((r) => r.name);
         const cool = !!d.cooling_entity && (this._st(d.cooling_entity) || {}).state === "on";
         const modeBtns = d.cooling_entity ? `<div class="row"><span>Mode<div class="sub">Applies to the whole house. Cooling stops all heating in every room.</div></span><span><button class="bt ${cool ? "" : "on"}" data-md="heat" title="Normal heating: the heating schedules run, gas or the air conditioner, and nothing cools.">Heating</button> <button class="bt ${cool ? "on" : ""}" data-md="cool" title="Cooling: no room is heated (radiator valves held at frost) and the air conditioners follow their cooling schedules.">Cooling</button></span></div>` : "";
-        const awayRow = `<div class="row"><span title="${cool ? "Switches every air conditioner off and holds the radiator valves at the frost temperature." : "Holds every room at the frost temperature and turns the air conditioners off, so the boiler only runs to stop the house freezing."} Controls are locked until Away mode is switched off.">Away mode<div class="sub">${cool ? "Air conditioners off while you are away" : "Frost protection only while you are away"}</div></span><button class="sw ${away ? "on" : ""}" data-act="flag" data-e="${d.away_entity}"></button></div>`;
+        const awayRow = `<div class="row"><span title="Works in both heating and cooling mode: turns every air conditioner off and holds every radiator at the frost temperature, so the boiler only runs to stop the house freezing. Controls are locked until Away mode is switched off.">Away mode<div class="sub">Heating and cooling: air conditioners off, radiators held at frost protection</div></span><button class="sw ${away ? "on" : ""}" data-act="flag" data-e="${d.away_entity}"></button></div>`;
         top.innerHTML = (np ? `<div class="card" style="border-color:var(--primary-color)"><div class="row"><span>${np} new thermostat room${np > 1 ? "s" : ""} found</span><button class="bt on" data-act="tab" data-t="settings">Review</button></div></div>` : "") +
           (away ? `<div class="banner">✈ <b>Away mode is on.</b> ${cool ? "The air conditioners are off and the radiator valves are held at the frost temperature" : `Thermostats are held at the frost temperature (${d.frost} °C) and the boiler only runs for frost protection`}. Controls are locked until Away mode is switched off.</div>` : "") +
           `<div class="card"><h2>House</h2>${modeBtns}${awayRow}</div>` +
@@ -201,6 +201,8 @@ class ClimateControlPanel extends HTMLElement {
         });
         rooms.forEach((x) => {
           x.el.hidden = cool && !x.r.ac;
+          const want = cool && x.r.ac ? x.r.ac : x.r.climate;  // while cooling the dial controls the air conditioner
+          if (x.el._dial && x.el._dialEnt !== want) { x.el._dial.setConfig({ type: "thermostat", entity: want, name: x.r.name }); x.el._dialEnt = want; x.el._dial.hass = this._hass; }
           x.el.classList.toggle("locked", away);
           const en = (this._st(x.r.enabled_entity) || {}).state === "on";
           const b = x.el.querySelector(".en"); b.classList.toggle("on", en);
