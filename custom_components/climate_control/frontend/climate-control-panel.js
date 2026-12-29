@@ -289,7 +289,7 @@ class ClimateControlPanel extends HTMLElement {
 
   /* ---------- Usage ---------- */
   _graphs(v) {
-    const u = this._usageData;
+    let u = this._usageData;
     if (!u || Date.now() - (this._usageAt || 0) > 30000) {
       if (!this._usageBusy) {
         this._usageBusy = true;
@@ -299,6 +299,18 @@ class ClimateControlPanel extends HTMLElement {
     }
     if (!u) { v.innerHTML = `<div class="card">${this._usageErr ? "Graphs are not available: " + esc(this._usageErr) : "Loading…"}</div>`; return; }
     const iso = (t) => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`, now = Date.now();
+    if (this._gdemo) {
+      const real = Object.keys(u.rooms).filter((k) => !/sim/i.test(u.rooms[k]) && !/sim/i.test(k)), eff0 = u.boiler_eff / 100, gp0 = u.gas_price;
+      const W = [1, 1.5, 1.2, 1.1, 1.0, 0.9, 0.5, 0.45, 0.8];  // relative size of each room's heating
+      const rr = {}; real.forEach((k) => { rr[k] = u.rooms[k]; });
+      const fake = [];
+      for (let i = 0; i < 30; i++) {
+        const cold = 0.6 + 0.4 * Math.sin(i / 3.1) + (i % 7 === 0 ? 0.3 : 0), rh = {}, eqv = {}, mins = {};
+        real.forEach((k, j) => { const heat = Math.max(0, 6 * (W[j % W.length]) * cold * (0.8 + 0.4 * (((i * 7 + j * 13) % 10) / 10))); rh[k] = heat; eqv[k] = { kwh: heat / 4, cost: heat / eff0 * gp0 / 100 * 0.55 }; mins[k] = Math.round(heat / 1.0 * 60 / 2); });
+        fake.push({ date: iso(new Date(now - i * 864e5)), room_heat: rh, room_ac_eq: eqv, rooms: mins });
+      }
+      u = { ...u, rooms: rr, days: fake };
+    }
     const R = this._grange || "7", M = this._gmeasure || "gas";
     const from = { today: iso(new Date(now)), "7": iso(new Date(now - 6 * 864e5)), "30": iso(new Date(now - 29 * 864e5)) }[R];
     const days = u.days.filter((d) => d.date >= from), eff = u.boiler_eff / 100, gp = u.gas_price;
@@ -310,7 +322,8 @@ class ClimateControlPanel extends HTMLElement {
     const val = { gas: (d, k) => heat(d, k) / eff, cost: (d, k) => heat(d, k) / eff * gp / 100, hours: (d, k) => ((d.rooms || {})[k] || 0) / 60, vs: (d, k) => heat(d, k) / eff * gp / 100 }[M];
     const label = { gas: "Estimated gas used (kWh)", cost: "Estimated gas cost (£)", hours: "Hours called for heat", vs: "Gas cost against air conditioner cost (£)" }[M];
     const chip = (act, attr, k, cur, t) => `<button class="chip ${cur === k ? "on" : ""}" data-act="${act}" data-${attr}="${k}">${t}</button>`;
-    let h = `<div class="chips">${[["today", "Today"], ["7", "7 days"], ["30", "Month"]].map(([k, t]) => chip("grange", "r", k, R, t)).join("")}</div>` +
+    let h = (this._gdemo ? `<div class="banner"><b>Example data.</b> These figures are made up to show what the charts will look like. Your real records are not changed.</div>` : "") +
+      `<div class="chips">${[["today", "Today"], ["7", "7 days"], ["30", "Month"]].map(([k, t]) => chip("grange", "r", k, R, t)).join("")}<button class="chip ${this._gdemo ? "on" : ""}" data-act="gdemo" style="margin-left:auto">Example data</button></div>` +
       `<div class="chips">${[["gas", "Gas kWh"], ["cost", "Gas cost"], ["hours", "Hours called"], ["vs", "Gas v air conditioner"]].map(([k, t]) => chip("gmeasure", "m", k, M, t)).join("")}</div>`;
     const bars = keys.map((k) => ({ k, v: tot(k, val), a: M === "vs" ? tot(k, eq) : 0 }));
     const mx = Math.max(0.0001, ...bars.map((b) => Math.max(b.v, b.a)));
@@ -324,7 +337,7 @@ class ClimateControlPanel extends HTMLElement {
       (M === "vs" ? `<div class="sub" style="margin-top:8px">Solid bar: gas cost. Pale bar: what the same heat would cost with an air conditioner in that room.</div>` : "") + `</div>`;
     if (R !== "today") {
       const dd = days.slice().reverse(), dt = (d) => keys.reduce((a, k) => a + val(d, k), 0), dmx = Math.max(0.0001, ...dd.map(dt));
-      h += `<div class="card"><h2>Per day</h2><div class="sub" style="margin-bottom:6px">${label}, stacked by room.</div><div style="display:flex;align-items:flex-end;gap:3px;height:140px;border-bottom:1px solid var(--divider-color,#444)">` +
+      h += `<div class="card"><h2>Per day</h2><div class="sub" style="margin-bottom:6px">${M === "vs" ? "Gas cost" : label}, one column per day, stacked by room.</div><div style="display:flex;align-items:flex-end;gap:3px;height:140px;border-bottom:1px solid var(--divider-color,#444)">` +
         dd.map((d) => `<div title="${esc(d.date)}: ${fmt(dt(d))}" style="flex:1;height:${(dt(d) / dmx * 100).toFixed(1)}%;min-height:${dt(d) > 0 ? 2 : 0}px;display:flex;flex-direction:column-reverse;border-radius:2px 2px 0 0;overflow:hidden">${keys.filter((k) => val(d, k) > 0).map((k) => `<div title="${esc(u.rooms[k])}: ${fmt(val(d, k))}" style="height:${(val(d, k) / dt(d) * 100).toFixed(1)}%;background:${colorOf[k]}"></div>`).join("")}</div>`).join("") +
         `</div><div class="row" style="border:0;padding:2px 0"><span class="sub">${esc(dd[0] ? dd[0].date : "")}</span><span class="sub">${esc(dd.length ? dd[dd.length - 1].date : "")}</span></div><div style="display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px">${keys.map((k) => `<span class="sub"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${colorOf[k]};margin-right:4px"></span>${esc(u.rooms[k])}</span>`).join("")}</div></div>`;
     }
@@ -645,6 +658,7 @@ class ClimateControlPanel extends HTMLElement {
     else if (a === "pop") { this._pop = +el.dataset.i; this._view(); }
     else if (a === "close") { this._pop = null; this._view(); }
     else if (a === "ident") { const id = el.dataset.e, s = this._st(id), btn = id.startsWith("button."); await this._hass.callService(btn ? "button" : "switch", btn ? "press" : s.state === "on" ? "turn_off" : "turn_on", { entity_id: id }); setTimeout(() => this._view(), 600); }
+    else if (a === "gdemo") { this._gdemo = !this._gdemo; this._view(); }
     else if (a === "grange") { this._grange = el.dataset.r; this._view(); }
     else if (a === "gmeasure") { this._gmeasure = el.dataset.m; this._view(); }
     else if (a === "period") { this._period = el.dataset.p; this._view(); }

@@ -38,7 +38,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if PANEL_URL not in hass.data.get("frontend_panels", {}):
         await panel_custom.async_register_panel(
             hass, webcomponent_name="climate-control-panel", frontend_url_path=PANEL_URL,
-            module_url=f"{STATIC}/climate-control-panel.js?v=50", sidebar_title="Climate Control",
+            module_url=f"{STATIC}/climate-control-panel.js?v=51", sidebar_title="Climate Control",
             sidebar_icon="mdi:home-thermometer", require_admin=False,
         )
     entry.async_on_unload(entry.add_update_listener(_reload))
