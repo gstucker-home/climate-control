@@ -5,6 +5,7 @@ from homeassistant.helpers import area_registry as ar, device_registry as dr, en
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
+from homeassistant.util import slugify
 
 from .const import DOMAIN, SIGNAL_UPDATE
 
@@ -30,7 +31,12 @@ class CCEntity(Entity):
         self.manager, self.key = manager, key
         eid = manager.entry.entry_id
         if key:
-            self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, f"{eid}_{key}")}, name=f"{manager.rooms[key]['name']} (Climate Control)", suggested_area=_thermostat_area(manager.hass, manager.rooms[key]))
+            room = manager.rooms[key]
+            area = _thermostat_area(manager.hass, room)
+            # Home Assistant puts the area name in new entity ids, so when the room is named after its area the
+            # device is just "Climate Control" and the room name is not repeated.
+            same = bool(area) and slugify(area) == slugify(room["name"])
+            self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, f"{eid}_{key}")}, name="Climate Control" if same else f"{room['name']} (Climate Control)", suggested_area=area)
         else:
             self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, eid)}, name="Climate Control")
 
