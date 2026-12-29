@@ -1,6 +1,6 @@
 # HomeAssistant
 
-My Home Assistant projects (private repository).
+Home Assistant projects, including **Climate Control**: room-by-room heating, with optional air conditioning, cost-based choice of gas or air conditioner, usage and graphs.
 
 | Folder | What it is |
 |---|---|
