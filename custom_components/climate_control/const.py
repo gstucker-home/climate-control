@@ -19,6 +19,9 @@ CONF_RATE_DAY = "rate_day"            # pence per kWh
 CONF_RATE_NIGHT = "rate_night"        # pence per kWh
 CONF_NIGHT_START = "night_start"
 CONF_NIGHT_END = "night_end"
+CONF_RATE_PEAK = "rate_peak"        # pence per kWh; 0 means the tariff has no peak rate
+CONF_PEAK_START = "peak_start"
+CONF_PEAK_END = "peak_end"
 CONF_OUTSIDE = "outside_sensor"
 CONF_COP_TABLE = "cop_table"
 CONF_BATTERY = "battery_enabled"
@@ -34,7 +37,7 @@ DEFAULTS = {
     CONF_FROST: 7.0, CONF_MIN_ON: 3, CONF_MIN_OFF: 1, CONF_OFF_DELAY: 1,
     CONF_MODE: MODE_COMBI,
     CONF_GAS_PRICE: 7.0, CONF_BOILER_EFF: 80, CONF_RATE_DAY: 28.0, CONF_RATE_NIGHT: 12.0,
-    CONF_NIGHT_START: "00:30:00", CONF_NIGHT_END: "07:30:00", CONF_COP_TABLE: DEFAULT_COP_TABLE,
+    CONF_NIGHT_START: "00:30:00", CONF_NIGHT_END: "07:30:00", CONF_RATE_PEAK: 0.0, CONF_PEAK_START: "16:00:00", CONF_PEAK_END: "19:00:00", CONF_COP_TABLE: DEFAULT_COP_TABLE,
     CONF_BATTERY: False, CONF_BATTERY_RT: 90, CONF_BATTERY_RESERVE: 20, CONF_SWAP: SWAP_MINUTES,
 }
 SIGNAL_UPDATE = f"{DOMAIN}_update"

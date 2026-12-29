@@ -367,7 +367,7 @@ class ClimateControlPanel extends HTMLElement {
     if (!e) return "";
     if (this._editEnergy) return this._energyForm();
     const p = (x) => (x === null || x === undefined ? "N/A" : x.toFixed(2) + " p/kWh");
-    const band = { day: "day rate", night: "night rate", battery: "from the battery" }[e.band] || e.band;
+    const band = { day: "day rate", night: "night rate", peak: "peak rate", battery: "from the battery" }[e.band] || e.band;
     return `<div class="card"><div class="hdr"><h2>Heating costs right now</h2><button class="bt" data-act="eedit">Edit prices</button></div>
       <div class="sub" style="margin-bottom:6px">Cost of each kWh of heat in the room. Gas is the gas price divided by the boiler efficiency. The air conditioner is the electricity price divided by its efficiency at the current outside temperature.</div>
       <div class="row"><span>Electricity price<div class="sub">${esc(band)}</div></span><span>${p(e.electric_price)}</span></div>
@@ -386,6 +386,9 @@ class ClimateControlPanel extends HTMLElement {
       ${n("gas_price", "Gas price", "p/kWh", 0.01)}${n("boiler_efficiency", "Boiler efficiency", "%", 1)}${n("rate_day", "Electricity day rate", "p/kWh", 0.01)}${n("rate_night", "Electricity night rate", "p/kWh", 0.01)}
       <div class="row"><span>Night rate starts</span><span><input data-f="night_start" type="time" value="${t(c.night_start)}"></span></div>
       <div class="row"><span>Night rate ends</span><span><input data-f="night_end" type="time" value="${t(c.night_end)}"></span></div>
+      ${n("rate_peak", "Electricity peak rate (0 = tariff has none)", "p/kWh", 0.01)}
+      <div class="row"><span>Peak rate starts</span><span><input data-f="peak_start" type="time" value="${t(c.peak_start)}"></span></div>
+      <div class="row"><span>Peak rate ends</span><span><input data-f="peak_end" type="time" value="${t(c.peak_end)}"></span></div>
       <div class="row"><span>I have a home battery</span><span><input data-f="battery_enabled" type="checkbox" ${c.battery_enabled ? "checked" : ""}></span></div>
       ${n("battery_roundtrip", "Battery round-trip efficiency", "%", 1)}${n("battery_reserve", "Battery reserve", "%", 1)}${n("swap_minutes", "Minimum time between switching gas and air conditioner", "min", 1)}
       <div style="margin-top:10px">Air conditioner efficiency by outside temperature<div class="sub">Pairs of "outside °C: efficiency", for example 7: 4.5, 2: 3.8, -7: 2.8. Use your unit's datasheet. Below the coldest temperature listed, gas is used.</div>

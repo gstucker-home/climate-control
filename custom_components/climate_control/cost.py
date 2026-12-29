@@ -57,10 +57,16 @@ def gas_heat_cost(gas_price: float, boiler_eff_percent: float) -> float:
 
 
 def electric_price(now: datetime, o: dict, soc: float | None = None) -> tuple[float, str]:
-    """Pence per kWh of electricity right now, and which band: 'day', 'night' or 'battery'."""
-    day, night = float(o[CONF_RATE_DAY]), float(o[CONF_RATE_NIGHT])
-    base, band = (night, "night") if is_night(now, o[CONF_NIGHT_START], o[CONF_NIGHT_END]) else (day, "day")
-    if o.get(CONF_BATTERY) and soc is not None and soc > float(o.get(CONF_BATTERY_RESERVE, 0)) and band == "day":
+    """Pence per kWh of electricity right now, and which band: 'peak', 'day', 'night' or 'battery'.
+    A peak window (for example 16:00-19:00) wins over everything else when the tariff has a peak rate."""
+    day, night, peak = float(o[CONF_RATE_DAY]), float(o[CONF_RATE_NIGHT]), float(o.get(CONF_RATE_PEAK) or 0)
+    if peak > 0 and is_night(now, o.get(CONF_PEAK_START, "16:00:00"), o.get(CONF_PEAK_END, "19:00:00")):
+        base, band = peak, "peak"
+    elif is_night(now, o[CONF_NIGHT_START], o[CONF_NIGHT_END]):
+        base, band = night, "night"
+    else:
+        base, band = day, "day"
+    if o.get(CONF_BATTERY) and soc is not None and soc > float(o.get(CONF_BATTERY_RESERVE, 0)) and band in ("day", "peak"):
         # Battery was charged at the night rate; it loses a little in the round trip.
         from_battery = night / (float(o.get(CONF_BATTERY_RT, 100)) / 100.0)
         if from_battery < base:
