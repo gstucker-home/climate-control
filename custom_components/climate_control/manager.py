@@ -265,7 +265,13 @@ class Manager:
         self.evaluate_boiler()
 
     async def set_steps(self, key: str, steps: dict, kind: str = "heat") -> None:
-        self.room_state(key)["cool_steps" if kind == "cool" else "steps"] = clean_steps(steps)
+        clean = clean_steps(steps)
+        if kind == "cool":
+            for day in clean.values():
+                for s in day:
+                    if s["temp"] != 0 and not 16 <= s["temp"] <= 30:
+                        raise ValueError("A cooling step must be Off (0) or between 16 and 30 °C")
+        self.room_state(key)["cool_steps" if kind == "cool" else "steps"] = clean
         self._save()
         await self.apply_room(key)
 

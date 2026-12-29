@@ -227,7 +227,7 @@ class ClimateControlPanel extends HTMLElement {
     h += `<div class="axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></div></div>`;
     const steps = (e.steps[e.day] || []).slice().sort((a, b) => mins(a.start) - mins(b.start));
     h += `<div class="card"><h2>${DN[e.day]} steps</h2><div class="sub" style="margin-bottom:6px">Each step runs until the next one starts. A day with no steps carries on from the previous day.</div>`;
-    h += steps.map((s, i) => `<div class="row"><span>From <input type="time" data-act="stime" data-i="${i}" value="${s.start}"> set to <input type="number" data-act="stemp" data-i="${i}" step="0.5" min="${cool ? 0 : 4}" max="30" value="${s.temp}"> °C</span><button class="bt" data-act="sdel" data-i="${i}">Delete</button></div>`).join("") || `<div class="sub">No steps for this day.</div>`;
+    h += steps.map((s, i) => `<div class="row"><span>From <input type="time" data-act="stime" data-i="${i}" value="${s.start}"> set to ${cool ? `<label><input type="checkbox" data-act="soff" data-i="${i}" ${s.temp === 0 ? "checked" : ""}> Off</label> ` : ""}<input type="number" data-act="stemp" data-i="${i}" step="0.5" min="${cool ? 16 : 4}" max="30" value="${cool && s.temp === 0 ? "" : s.temp}" ${cool && s.temp === 0 ? "disabled" : ""}> °C</span><button class="bt" data-act="sdel" data-i="${i}">Delete</button></div>`).join("") || `<div class="sub">No steps for this day.</div>`;
     h += `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="bt" data-act="sadd">Add step</button><button class="bt" data-act="copy" data-to="weekdays">Copy to weekdays</button><button class="bt" data-act="copy" data-to="weekend">Copy to weekend</button><button class="bt" data-act="copy" data-to="all">Copy to all days</button><span style="flex:1"></span>${e.dirty ? `<button class="bt" data-act="revert">Revert</button><button class="bt on" data-act="save">Save</button>` : `<span class="sub">Saved</span>`}</div></div>`;
     const others = d.rooms.filter((x) => x.key !== e.room), sel = this._copySel || (this._copySel = new Set());
     [...sel].forEach((k) => { if (!others.find((x) => x.key === k)) sel.delete(k); });
@@ -464,9 +464,11 @@ class ClimateControlPanel extends HTMLElement {
     const el = e.target, a = el.dataset.act, ed = this._edit;
     if (a === "num") { const n = parseFloat(el.value); if (!isNaN(n)) this._hass.callService("number", "set_value", { entity_id: el.dataset.e, value: n }); }
     else if (a === "sel") this._hass.callService("select", "select_option", { entity_id: el.dataset.e, option: el.value });
-    else if (a === "stime" || a === "stemp") {
+    else if (a === "stime" || a === "stemp" || a === "soff") {
       const l = (ed.steps[ed.day] || []).slice().sort((x, y) => mins(x.start) - mins(y.start)), s = l[+el.dataset.i]; if (!s) return;
-      if (a === "stime") s.start = el.value || s.start; else { const n = parseFloat(el.value); if (!isNaN(n)) s.temp = n; }
+      if (a === "stime") s.start = el.value || s.start;
+      else if (a === "soff") s.temp = el.checked ? 0 : 22;
+      else { let n = parseFloat(el.value); if (!isNaN(n)) { if (ed.kind === "cool") n = Math.max(16, Math.min(30, n)); s.temp = n; } }
       ed.steps[ed.day] = l; ed.dirty = true; this._view();
     }
   }
