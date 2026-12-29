@@ -313,6 +313,10 @@ class ClimateControlPanel extends HTMLElement {
         (gasDays.length && gasDays.length < days.length ? `<div class="sub">Octopus has reported ${gasDays.length} of these ${days.length} days so far.</div>` : "");
     } else h += `<div class="sub">Add your gas sensor under Configure → Energy usage sensors to see gas use here.</div>`;
     h += row("Estimated gas for heating", estDays.length ? `${num(sum((d) => d.gas_heat_kwh_est))} kWh · ${gbp(sum((d) => d.gas_heat_cost_est))}` : "learning…", "Worked out from the boiler's run time. Needs about a week of days that have both boiler hours and a gas figure, with different amounts of heating, before it can be learned.");
+    const both = days.filter((d) => d.gas_heat_kwh_est > 0 && Object.values(d.room_heat || {}).some((v) => v > 0));
+    const hSum = both.reduce((t, d) => t + Object.values(d.room_heat).reduce((x, y) => x + y, 0), 0), gSum = both.reduce((t, d) => t + d.gas_heat_kwh_est, 0);
+    h += row("Implied boiler efficiency", both.length && gSum > 0 ? `${Math.round(hSum / gSum * 100)}% <span class="sub">(set to ${Math.round(u.boiler_eff)}%)</span>` : "needs more data", "Heat the radiators received (from the room ratings) divided by the gas used for heating (learned from your gas totals). If it is far below the setting, check that every heated room has its radiator output entered. If it is far above, the radiator figures or flow temperature may be too high. A rough guide, not a measurement.") +
+      (both.length ? `<div class="sub">Based on ${both.length} day${both.length > 1 ? "s" : ""} with radiator output, boiler hours and a gas figure.</div>` : `<div class="sub">Needs radiator output entered for the heated rooms and a few days of gas totals.</div>`);
     h += u.fit ? `<div class="sub">Learned: about ${num(u.fit.per_hour, 1)} kWh of gas per boiler hour, from ${u.fit.days} days.</div>` : `<div class="sub">Not enough days yet to learn how much gas each boiler hour uses.</div>`;
     h += `</div>`;
     const keys = Object.keys(acs);
