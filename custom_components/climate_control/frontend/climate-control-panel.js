@@ -115,7 +115,7 @@ class ClimateControlPanel extends HTMLElement {
   _ok(id) { const s = this._st(id); return s && s.state !== "unavailable" && s.state !== "unknown" ? s : null; }
 
   _shell() {
-    const tabs = [["control", "Control"], ["schedules", "Schedules"], ["status", "Status"], ["usage", "Usage"], ["settings", "Settings"]];
+    const tabs = [["control", "Control"], ["schedules", "Schedules"], ["status", "Status"], ["usage", "Usage"], ["graphs", "Graphs"], ["settings", "Settings"]];
     this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="top"><h1>Climate Control</h1>${tabs.map((t) => `<button class="tab ${this.tab === t[0] ? "on" : ""}" data-act="tab" data-t="${t[0]}">${t[1]}</button>`).join("")}</div><div class="wrap" id="view"></div>`;
     this._view(true);
   }
@@ -130,6 +130,7 @@ class ClimateControlPanel extends HTMLElement {
     else if (this.tab === "schedules") this._schedules(v);
     else if (this.tab === "status") this._status(v);
     else if (this.tab === "usage") this._usage(v);
+    else if (this.tab === "graphs") this._graphs(v);
     else this._settings(v);
   }
 
@@ -208,7 +209,10 @@ class ClimateControlPanel extends HTMLElement {
           `<div class="row"><span>Room enabled</span><button class="bt ${c.en ? "on" : ""}" data-act="flag" data-e="${x.r.enabled_entity}">${c.en ? "Enabled" : "Switched off"}</button></div>` +
           (c.srcLine && !c.coolOn ? `<div style="margin:8px 0">${c.srcLine}</div>` : "") +
           `<div style="margin:8px 0">${c.presetLine}</div>` +
-          "";
+          `<div class="row"><span>Schedule<div class="sub">Open this room's ${c.coolOn ? "cooling" : "heating"} schedule</div></span><button class="bt" data-sched="1">Open schedule</button></div>`;
+        body.querySelectorAll("button[data-sched]").forEach((btn) => btn.onclick = () => {
+          this._edit.kind = c.coolOn && x.r.ac ? "cool" : "heat"; this._pick(x.r.key); this._ctl.close(); this.tab = "schedules"; this._pop = null; this._shell();
+        });
         body.querySelectorAll("button[data-md]").forEach((btn) => btn.onclick = async () => {
           const toCool = btn.dataset.md === "cool";
           if (toCool === !!c.coolOn) return;
@@ -284,13 +288,56 @@ class ClimateControlPanel extends HTMLElement {
   }
 
   /* ---------- Usage ---------- */
+  _graphs(v) {
+    const u = this._usageData;
+    if (!u || Date.now() - (this._usageAt || 0) > 30000) {
+      if (!this._usageBusy) {
+        this._usageBusy = true;
+        this._hass.callWS({ type: "climate_control/usage" }).then((r) => { this._usageData = r; this._usageAt = Date.now(); this._usageBusy = false; this._usageErr = null; if (this.tab === "graphs") this._view(); })
+          .catch((e) => { this._usageBusy = false; this._usageAt = Date.now(); this._usageErr = (e && e.message) || "error"; if (this.tab === "graphs") this._view(); });
+      }
+    }
+    if (!u) { v.innerHTML = `<div class="card">${this._usageErr ? "Graphs are not available: " + esc(this._usageErr) : "Loading…"}</div>`; return; }
+    const iso = (t) => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`, now = Date.now();
+    const R = this._grange || "7", M = this._gmeasure || "gas";
+    const from = { today: iso(new Date(now)), "7": iso(new Date(now - 6 * 864e5)), "30": iso(new Date(now - 29 * 864e5)) }[R];
+    const days = u.days.filter((d) => d.date >= from), eff = u.boiler_eff / 100, gp = u.gas_price;
+    const PAL = ["#4e9fe5", "#f2a33a", "#6cc070", "#d95d7c", "#9a7fd1", "#3cc4b8", "#e0d04a", "#a5826a", "#7aa2f7", "#e07a5f"], keys = Object.keys(u.rooms), colorOf = {};
+    keys.forEach((k, i) => { colorOf[k] = PAL[i % PAL.length]; });
+    const heat = (d, k) => (d.room_heat || {})[k] || 0, eq = (d, k) => ((d.room_ac_eq || {})[k] || { cost: 0 }).cost;
+    const fmt = { gas: (x) => x.toFixed(1) + " kWh", cost: (x) => "£" + x.toFixed(2), hours: (x) => x.toFixed(1) + " h" }[M === "vs" ? "cost" : M];
+    const tot = (k, f) => days.reduce((a, d) => a + f(d, k), 0);
+    const val = { gas: (d, k) => heat(d, k) / eff, cost: (d, k) => heat(d, k) / eff * gp / 100, hours: (d, k) => ((d.rooms || {})[k] || 0) / 60, vs: (d, k) => heat(d, k) / eff * gp / 100 }[M];
+    const label = { gas: "Estimated gas used (kWh)", cost: "Estimated gas cost (£)", hours: "Hours called for heat", vs: "Gas cost against air conditioner cost (£)" }[M];
+    const chip = (act, attr, k, cur, t) => `<button class="chip ${cur === k ? "on" : ""}" data-act="${act}" data-${attr}="${k}">${t}</button>`;
+    let h = `<div class="chips">${[["today", "Today"], ["7", "7 days"], ["30", "Month"]].map(([k, t]) => chip("grange", "r", k, R, t)).join("")}</div>` +
+      `<div class="chips">${[["gas", "Gas kWh"], ["cost", "Gas cost"], ["hours", "Hours called"], ["vs", "Gas v air conditioner"]].map(([k, t]) => chip("gmeasure", "m", k, M, t)).join("")}</div>`;
+    const bars = keys.map((k) => ({ k, v: tot(k, val), a: M === "vs" ? tot(k, eq) : 0 }));
+    const mx = Math.max(0.0001, ...bars.map((b) => Math.max(b.v, b.a)));
+    const nice = (x) => { const e = Math.pow(10, Math.floor(Math.log10(x))), f = x / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * e; };
+    const top = nice(mx), H = 200, fv = (x) => M === "hours" ? x.toFixed(1) : M === "gas" ? x.toFixed(1) : x.toFixed(2);
+    h += `<div class="card"><h2>${label}</h2><div class="sub" style="margin-bottom:8px">${R === "today" ? "Today" : R === "7" ? "Last 7 days" : "Last 30 days"}, every room. Gas and cost are estimated from each room's radiator output and the time it called for heat.</div>` +
+      `<div style="display:flex;gap:6px"><div style="display:flex;flex-direction:column;justify-content:space-between;height:${H}px;text-align:right" class="sub"><span>${fv(top)}</span><span>${fv(top / 2)}</span><span>0</span></div>` +
+      `<div style="flex:1;display:flex;align-items:flex-end;gap:8px;height:${H}px;border-left:1px solid var(--divider-color,#444);border-bottom:1px solid var(--divider-color,#444);padding:0 6px">` +
+      bars.map((b) => `<div style="flex:1;display:flex;align-items:flex-end;justify-content:center;gap:3px;height:100%" title="${esc(u.rooms[b.k])}: ${M === "vs" ? "gas " + fmt(b.v) + ", air conditioner " + fmt(b.a) : fmt(b.v)}"><div style="width:${M === "vs" ? "45%" : "70%"};height:${(b.v / top * 100).toFixed(1)}%;min-height:${b.v > 0 ? 2 : 0}px;background:${colorOf[b.k]};border-radius:3px 3px 0 0"></div>${M === "vs" ? `<div style="width:45%;height:${(b.a / top * 100).toFixed(1)}%;min-height:${b.a > 0 ? 2 : 0}px;background:${colorOf[b.k]};opacity:.45;border-radius:3px 3px 0 0"></div>` : ""}</div>`).join("") + `</div></div>` +
+      `<div style="display:flex;gap:6px"><div style="width:${String(fv(top)).length * 7 + 6}px"></div><div style="flex:1;display:flex;gap:8px;padding:0 6px">${bars.map((b) => `<div style="flex:1;text-align:center;font-size:11px;line-height:1.2;overflow-wrap:anywhere" class="sub">${esc(u.rooms[b.k])}<br><b>${fmt(b.v)}</b></div>`).join("")}</div></div>` +
+      (M === "vs" ? `<div class="sub" style="margin-top:8px">Solid bar: gas cost. Pale bar: what the same heat would cost with an air conditioner in that room.</div>` : "") + `</div>`;
+    if (R !== "today") {
+      const dd = days.slice().reverse(), dt = (d) => keys.reduce((a, k) => a + val(d, k), 0), dmx = Math.max(0.0001, ...dd.map(dt));
+      h += `<div class="card"><h2>Per day</h2><div class="sub" style="margin-bottom:6px">${label}, stacked by room.</div><div style="display:flex;align-items:flex-end;gap:3px;height:140px;border-bottom:1px solid var(--divider-color,#444)">` +
+        dd.map((d) => `<div title="${esc(d.date)}: ${fmt(dt(d))}" style="flex:1;height:${(dt(d) / dmx * 100).toFixed(1)}%;min-height:${dt(d) > 0 ? 2 : 0}px;display:flex;flex-direction:column-reverse;border-radius:2px 2px 0 0;overflow:hidden">${keys.filter((k) => val(d, k) > 0).map((k) => `<div title="${esc(u.rooms[k])}: ${fmt(val(d, k))}" style="height:${(val(d, k) / dt(d) * 100).toFixed(1)}%;background:${colorOf[k]}"></div>`).join("")}</div>`).join("") +
+        `</div><div class="row" style="border:0;padding:2px 0"><span class="sub">${esc(dd[0] ? dd[0].date : "")}</span><span class="sub">${esc(dd.length ? dd[dd.length - 1].date : "")}</span></div><div style="display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px">${keys.map((k) => `<span class="sub"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${colorOf[k]};margin-right:4px"></span>${esc(u.rooms[k])}</span>`).join("")}</div></div>`;
+    }
+    v.innerHTML = h;
+  }
+
   _usage(v) {
     const u = this._usageData;
     if (!u || Date.now() - (this._usageAt || 0) > 30000) {
       if (!this._usageBusy) {
         this._usageBusy = true;
-        this._hass.callWS({ type: "climate_control/usage" }).then((r) => { this._usageData = r; this._usageAt = Date.now(); this._usageBusy = false; this._usageErr = null; if (this.tab === "usage") this._view(); })
-          .catch((e) => { this._usageBusy = false; this._usageAt = Date.now(); this._usageErr = (e && e.message) || "error"; if (this.tab === "usage") this._view(); });
+        this._hass.callWS({ type: "climate_control/usage" }).then((r) => { this._usageData = r; this._usageAt = Date.now(); this._usageBusy = false; this._usageErr = null; if (this.tab === "usage" || this.tab === "graphs") this._view(); })
+          .catch((e) => { this._usageBusy = false; this._usageAt = Date.now(); this._usageErr = (e && e.message) || "error"; if (this.tab === "usage" || this.tab === "graphs") this._view(); });
       }
     }
     if (!u) { v.innerHTML = `<div class="card">${this._usageErr ? "Usage is not available: " + esc(this._usageErr) : "Loading…"}</div>`; return; }
@@ -598,6 +645,8 @@ class ClimateControlPanel extends HTMLElement {
     else if (a === "pop") { this._pop = +el.dataset.i; this._view(); }
     else if (a === "close") { this._pop = null; this._view(); }
     else if (a === "ident") { const id = el.dataset.e, s = this._st(id), btn = id.startsWith("button."); await this._hass.callService(btn ? "button" : "switch", btn ? "press" : s.state === "on" ? "turn_off" : "turn_on", { entity_id: id }); setTimeout(() => this._view(), 600); }
+    else if (a === "grange") { this._grange = el.dataset.r; this._view(); }
+    else if (a === "gmeasure") { this._gmeasure = el.dataset.m; this._view(); }
     else if (a === "period") { this._period = el.dataset.p; this._view(); }
     else if (a === "info") { this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: el.dataset.e }, bubbles: true, composed: true })); }
     else if (a === "cpsel") { const sel = this._copySel || (this._copySel = new Set()); sel.has(el.dataset.k) ? sel.delete(el.dataset.k) : sel.add(el.dataset.k); this._view(); }
