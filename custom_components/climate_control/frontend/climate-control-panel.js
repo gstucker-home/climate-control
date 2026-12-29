@@ -206,8 +206,7 @@ class ClimateControlPanel extends HTMLElement {
           `<div class="row"><span>Room enabled</span><button class="bt ${c.en ? "on" : ""}" data-act="flag" data-e="${x.r.enabled_entity}">${c.en ? "Enabled" : "Switched off"}</button></div>` +
           (c.srcLine && !c.coolOn ? `<div style="margin:8px 0">${c.srcLine}</div>` : "") +
           `<div style="margin:8px 0">${c.presetLine}</div>` +
-          `<div style="margin-top:10px"><button class="bt" data-more="1" title="Opens the full thermostat window, with every mode the device offers.">All thermostat settings…</button></div>`;
-        body.querySelectorAll("button[data-more]").forEach((b) => b.onclick = () => this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: c.want }, bubbles: true, composed: true })));
+          "";
         body.querySelectorAll("select.presel").forEach((sel) => sel.onchange = async () => {
           const v = sel.value; sel.value = "";
           if (!v) return;
@@ -244,7 +243,8 @@ class ClimateControlPanel extends HTMLElement {
           const en = (this._st(x.r.enabled_entity) || {}).state === "on";
           const oth = x.el.querySelector(".others");
           const ms = x.r.method_entity ? this._st(x.r.method_entity) : null, ac = x.r.ac ? this._st(x.r.ac) : null;
-          const eu = (d.energy_units || []).find((u) => u.entity === x.r.ac), acLine = (ms ? `Heating with: <b>${esc(ms.state)}</b>` : "") + (eu && !cool ? `<br>Cheapest heat now: <b>${eu.cheapest === "ac" ? "Air conditioner" : "Gas"}</b>` : "") + (ac ? `<br>Air conditioner: ${ac.state === "off" ? "off" : (ac.attributes.current_temperature ?? "–") + " °C → " + (ac.attributes.temperature ?? "–") + " °C" + (ac.attributes.hvac_action ? ", " + esc(ac.attributes.hvac_action) : "")}` : "") + (x.r.ac_power && this._ok(x.r.ac_power) ? `<br>Electricity use: ${this._st(x.r.ac_power).state} W` : "");
+          const eu = (d.energy_units || []).find((u) => u.entity === x.r.ac), modeTxt = away ? "Away (frost protection)" : !en ? "Off" : cool ? (x.r.ac ? (ms && ms.state === "Cooling" ? "Cooling" : "Cooling (air conditioner off)") : "Off while cooling") : (ms && ms.state === "Air conditioner" ? "Heating with air conditioner" : "Heating with boiler"),
+            acLine = `Mode: <b>${modeTxt}</b>` + (eu && !cool ? `<br>Cheapest heat now: <b>${eu.cheapest === "ac" ? "Air conditioner" : "Gas"}</b>` : "") + (ac ? `<br>Air conditioner: ${ac.state === "off" ? "off" : "room " + (ac.attributes.current_temperature ?? "–") + " °C, set to " + (ac.attributes.temperature ?? "–") + " °C" + (ac.attributes.hvac_action ? ", " + esc(ac.attributes.hvac_action) : "")}` : "") + (x.r.ac_power && this._ok(x.r.ac_power) ? `<br>Electricity use: ${this._st(x.r.ac_power).state} W` : "");
           const coolOn = d.cooling_entity && (this._st(d.cooling_entity) || {}).state === "on";
           const modeLine = x.r.ac && d.cooling_entity ? `<br><span class="sub">Mode (applies to the whole house):</span> <button class="bt ${coolOn ? "" : "on"}" data-m="heat" title="Normal heating: the heating schedule runs, gas or the air conditioner, and nothing cools.">Heat</button> <button class="bt ${coolOn ? "on" : ""}" data-m="cool" title="Cooling for the whole house: no room is heated, and the air conditioners follow their cooling schedules.">Cool</button>` : "";
           const coolLine = "";
