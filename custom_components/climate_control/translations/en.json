@@ -94,11 +94,13 @@
         "description": "The efficiency and electrical draw of this air conditioner. Different sizes, makes and models differ, so each unit has its own.",
         "data": {
           "cop_table": "Heating COP (coefficient of performance) by outside temperature",
-          "ac_draw_w": "Typical electrical draw when heating (W)"
+          "ac_draw_w": "Typical electrical draw when heating (W)",
+          "ac_power": "Power sensor measuring this unit (optional)"
         },
         "data_description": {
           "cop_table": "How efficiently this air conditioner heats at different outside temperatures: its COP (coefficient of performance), the kWh of heat it delivers for each kWh of electricity. Enter pairs of 'outside °C: COP', from the unit's datasheet or heating performance table (for example 7: 4.5, 2: 3.8, -7: 2.8). Do not use the seasonal SCOP figure, which is one average number. Colder than the lowest temperature listed, gas is used.",
-          "ac_draw_w": "How much electricity this air conditioner draws while heating, in watts. Used to work out whether the battery can supply it. Replaced by the real measured figure once the unit has a power sensor and has run."
+          "ac_draw_w": "How much electricity this air conditioner draws while heating, in watts. Used to work out whether the battery can supply it. Replaced by the real measured figure once the unit has a power sensor and has run.",
+          "ac_power": "Optional. A power sensor measuring this air conditioner, for example a channel of a Shelly EM clamp meter. Once the unit has run, Climate Control uses the measured watts instead of the typical draw. A room's own power sensor under Edit a room, if set, takes priority."
         }
       },
       "usage": {
@@ -309,11 +311,13 @@
         "description": "The efficiency and electrical draw of this air conditioner. Different sizes, makes and models differ, so each unit has its own.",
         "data": {
           "cop_table": "Heating COP (coefficient of performance) by outside temperature",
-          "ac_draw_w": "Typical electrical draw when heating (W)"
+          "ac_draw_w": "Typical electrical draw when heating (W)",
+          "ac_power": "Power sensor measuring this unit (optional)"
         },
         "data_description": {
           "cop_table": "How efficiently this air conditioner heats at different outside temperatures: its COP (coefficient of performance), the kWh of heat it delivers for each kWh of electricity. Enter pairs of 'outside °C: COP', from the unit's datasheet or heating performance table (for example 7: 4.5, 2: 3.8, -7: 2.8). Do not use the seasonal SCOP figure, which is one average number. Colder than the lowest temperature listed, gas is used.",
-          "ac_draw_w": "How much electricity this air conditioner draws while heating, in watts. Used to work out whether the battery can supply it. Replaced by the real measured figure once the unit has a power sensor and has run."
+          "ac_draw_w": "How much electricity this air conditioner draws while heating, in watts. Used to work out whether the battery can supply it. Replaced by the real measured figure once the unit has a power sensor and has run.",
+          "ac_power": "Optional. A power sensor measuring this air conditioner, for example a channel of a Shelly EM clamp meter. Once the unit has run, Climate Control uses the measured watts instead of the typical draw. A room's own power sensor under Edit a room, if set, takes priority."
         }
       },
       "ac_unit": {

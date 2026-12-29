@@ -137,14 +137,19 @@ def _missing_profiles(o):
 
 def _unit_schema(o, unit):
     p = (o.get(CONF_AC_PROFILES) or {}).get(unit, {})
+    power = vol.Optional(CONF_AC_POWER, description={"suggested_value": p.get(CONF_AC_POWER)}) if p.get(CONF_AC_POWER) else vol.Optional(CONF_AC_POWER)
     return vol.Schema({
         vol.Required(CONF_COP_TABLE, default=p.get(CONF_COP_TABLE) or o.get(CONF_COP_TABLE) or DEFAULT_COP_TABLE): sel.TextSelector(sel.TextSelectorConfig(multiline=True)),
         vol.Required(CONF_AC_DRAW_W, default=p.get(CONF_AC_DRAW_W) or o.get(CONF_AC_DRAW_W) or 1000): _num(100, 5000, 50, "W"),
+        power: sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="power")),
     })
 
 
 def _save_profile(o, unit, user_input):
-    profiles = {**(o.get(CONF_AC_PROFILES) or {}), unit: {CONF_COP_TABLE: user_input[CONF_COP_TABLE], CONF_AC_DRAW_W: float(user_input[CONF_AC_DRAW_W])}}
+    prof = {CONF_COP_TABLE: user_input[CONF_COP_TABLE], CONF_AC_DRAW_W: float(user_input[CONF_AC_DRAW_W])}
+    if user_input.get(CONF_AC_POWER):
+        prof[CONF_AC_POWER] = user_input[CONF_AC_POWER]
+    profiles = {**(o.get(CONF_AC_PROFILES) or {}), unit: prof}
     return {**o, CONF_AC_PROFILES: profiles}
 
 

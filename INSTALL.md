@@ -125,7 +125,7 @@ Open **Climate Control** in the sidebar. It has these tabs:
 
 ### Air conditioning (optional)
 
-If a room has an air conditioner, turn on **Air conditioning** in the options menu and add the unit under **Edit a room** (the air conditioner and, optionally, a power sensor such as a Shelly EM channel). Set your electricity and gas prices in **Electricity and gas prices**. Climate Control then picks the cheapest of gas or the air conditioner for each room, can run the whole house in **Cooling** mode, and shows the Heating source for each room (Automatic, Air conditioner or Gas). Change a temperature by hand and it is held until the next schedule step; the room's pop-out also has Boost and Cancel overrides for every room.
+If a room has an air conditioner, turn on **Air conditioning** in the options menu and choose its air conditioner under **Edit a room**. Each air conditioner's details step (COP and typical draw) also takes an optional power sensor, such as a Shelly EM channel, so the measured watts replace the typical draw; a room's own power sensor under Edit a room takes priority. Set your electricity and gas prices in **Electricity and gas prices**. Climate Control then picks the cheapest of gas or the air conditioner for each room, can run the whole house in **Cooling** mode, and shows the Heating source for each room (Automatic, Air conditioner or Gas). Change a temperature by hand and it is held until the next schedule step; the room's pop-out also has Boost and Cancel overrides for every room.
 
 ### Adding a thermostat later
 

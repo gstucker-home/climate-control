@@ -49,7 +49,7 @@ class Manager:
         out = {}
         for r in self.opts.get(CONF_ROOMS, []):
             climates = list(r.get(CONF_CLIMATES) or ([r[CONF_CLIMATE]] if r.get(CONF_CLIMATE) else []))
-            out[slugify(r[CONF_ROOM_NAME])] = {"name": r[CONF_ROOM_NAME], "climates": climates, "climate": climates[0] if climates else None, "sensor": r.get(CONF_SENSOR), "ac": r.get(CONF_AC), "ac_power": r.get(CONF_AC_POWER), "rad_watts": r.get(CONF_RAD_WATTS)}
+            out[slugify(r[CONF_ROOM_NAME])] = {"name": r[CONF_ROOM_NAME], "climates": climates, "climate": climates[0] if climates else None, "sensor": r.get(CONF_SENSOR), "ac": r.get(CONF_AC), "ac_power": r.get(CONF_AC_POWER) or ((self.opts.get(CONF_AC_PROFILES) or {}).get(r.get(CONF_AC)) or {}).get(CONF_AC_POWER), "rad_watts": r.get(CONF_RAD_WATTS)}
         return out
 
     @property
@@ -195,6 +195,9 @@ class Manager:
         if self.data.get("holds", {}).pop(key, None) is not None:
             self._save()
         await self._end_boost(key)
+        if key in self.rooms and not self.room_state(key)["ha"]:  # a room on its own programme: also clear the thermostat's own override or boost
+            for ent in self.rooms[key]["climates"]:
+                await self._cancel_native(ent)
         await self.apply_room(key)
         self.evaluate_boiler()
 
@@ -220,18 +223,28 @@ class Manager:
         boosts = self.data.setdefault("boosts", {})
         old = boosts.get(key, {})
         prev, temps = dict(old.get("prev", {})), {}
+        native = {30: "boost_30m", 60: "boost_1h", 120: "boost_2h", 180: "boost_3h"}.get(int(minutes))
+        sent = 0
         for ent in self.rooms[key]["climates"]:
             st = self._usable(ent)
             cur = st.attributes.get("temperature") if st else None
             if st is None or not isinstance(cur, (int, float)):
+                continue
+            if native and self._native(ent, native):  # the thermostat's own boost, so the hub runs and ends it
+                await self._climate("set_preset_mode", ent, preset_mode=native)
+                sent += 1
                 continue
             prev.setdefault(ent, cur)  # a second boost keeps the original target
             base = prev[ent]
             top = float(st.attributes.get("max_temp", 30) or 30)
             temps[ent] = min(float(base) + delta, top)
             await self._climate("set_temperature", ent, temperature=temps[ent])
-        if not temps:
+        if not temps and not sent:
             raise ValueError("No thermostat in this room can be boosted right now")
+        if not temps:
+            self._save()
+            self.evaluate_boiler()
+            return
         boosts[key] = {"prev": prev, "temps": temps, "until": dt_util.as_utc(dt_util.now() + timedelta(minutes=minutes)).isoformat()}
         self._save()
         self.evaluate_boiler()
@@ -263,6 +276,8 @@ class Manager:
         for ent, prev in b["prev"].items():
             st = self._usable(ent)
             if st is not None and st.attributes.get("temperature") == b["temps"].get(ent):  # unchanged by hand since the boost
+                if await self._cancel_native(ent):  # lets the thermostat drop its override instead of leaving one at the old temperature
+                    continue
                 await self._climate("set_temperature", ent, temperature=prev)
         self._save()
         self.evaluate_boiler()
@@ -350,6 +365,22 @@ class Manager:
     async def _climate(self, service: str, entity: str, **data) -> None:
         self._last_cmd[entity] = time.monotonic()
         await self.hass.services.async_call("climate", service, {"entity_id": entity, **data}, blocking=True, context=self._ctx)
+
+    def _native(self, entity: str, preset: str) -> bool:
+        """True when the thermostat itself offers this preset (a Wiser thermostat offers boost_30m, cancel_overrides and so on)."""
+        st = self._usable(entity)
+        return st is not None and preset in (st.attributes.get("preset_modes") or [])
+
+    async def _cancel_native(self, entity: str) -> bool:
+        """Clear a thermostat's own override or boost, when it has one and offers cancel_overrides. Returns True if it did."""
+        st = self._usable(entity)
+        if st is None or not self._native(entity, "cancel_overrides"):
+            return False
+        a = st.attributes
+        if not (a.get("is_override") or a.get("is_boosted") or str(a.get("preset_mode") or "").lower().startswith(("override", "boost"))):
+            return False
+        await self._climate("set_preset_mode", entity, preset_mode="cancel_overrides")
+        return True
 
     def _usable(self, entity: str):
         st = self.hass.states.get(entity)
