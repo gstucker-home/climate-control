@@ -44,7 +44,7 @@ const CSS = `
 .banner{background:var(--warning-color,#ffa600);color:#000;border-radius:12px;padding:10px 16px;margin-bottom:12px}
 [hidden]{display:none!important}.rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
 .room{position:relative}.room .ctl{padding:0}
-.lockov{display:none;position:absolute;inset:0;z-index:4;cursor:not-allowed;background:rgba(0,0,0,.0)}
+.dialwrap{position:relative}.dialov{position:absolute;inset:0;z-index:3;cursor:pointer}.lockov{display:none;position:absolute;inset:0;z-index:4;cursor:not-allowed;background:rgba(0,0,0,.0)}
 .locked .lockov{display:block}.locked .ctl{opacity:.5;filter:grayscale(.5)}
 .lk{display:none;position:absolute;top:8px;left:10px;z-index:5}.locked .lk{display:block}
 .bt{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--divider-color);background:var(--secondary-background-color);color:var(--primary-text-color);padding:8px 14px}
@@ -169,9 +169,11 @@ class ClimateControlPanel extends HTMLElement {
     });
     const rooms = d.rooms.map((r) => {
       const el = document.createElement("div"); el.className = "card room"; el.style.padding = "8px";
-      el.innerHTML = `<ha-icon class="lk" icon="mdi:lock"></ha-icon><div class="lockov"></div><div class="ctl"><div class="dial"></div><div class="others sub" style="padding:4px 8px"></div><button class="bt en" data-act="flag" data-e="${r.enabled_entity}"><ha-icon icon="mdi:power"></ha-icon> Enabled</button></div>`;
+      el.innerHTML = `<ha-icon class="lk" icon="mdi:lock"></ha-icon><div class="lockov"></div><div class="ctl"><div class="dialwrap"><div class="dial"></div><div class="dialov" title="Click to open the thermostat and change it"></div></div><div class="others sub" style="padding:4px 8px"></div><button class="bt en" data-act="flag" data-e="${r.enabled_entity}"><ha-icon icon="mdi:power"></ha-icon> Enabled</button></div>`;
       grids[r.key].appendChild(el);
       const dial = el.querySelector(".dial");
+      // the dial is display only: a click opens the thermostat pop-out, where the change is made
+      el.querySelector(".dialov").onclick = () => this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: el._dialEnt || r.climate }, bubbles: true, composed: true }));
       const mk = () => { const c = document.createElement("hui-thermostat-card"); c.setConfig({ type: "thermostat", entity: r.climate, name: r.name }); c.hass = this._hass; dial.appendChild(c); el._dial = c; el._dialEnt = r.climate; };
       if (customElements.get("hui-thermostat-card")) mk();
       else Promise.race([customElements.whenDefined("hui-thermostat-card"), new Promise((res) => setTimeout(res, 8000))]).then(() => { if (customElements.get("hui-thermostat-card")) mk(); else dial.innerHTML = `<div class="sub" style="padding:16px">${esc(r.name)}: dial unavailable. Open the thermostat from the Status tab.</div>`; });
