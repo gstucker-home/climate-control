@@ -21,8 +21,27 @@ class ClimateControlFlow(config_entries.ConfigFlow, domain=DOMAIN):
             self._opts = {**DEFAULTS, **user_input, CONF_ROOMS: []}
             if user_input[CONF_MODE] == MODE_COMBI_AC:
                 return await self.async_step_energy()
-            return self.async_create_entry(title="Climate Control", data={}, options=self._opts)
+            return await self.async_step_usage()
         return self.async_show_form(step_id="user", data_schema=_settings_schema({}))
+
+    async def async_step_usage(self, user_input=None):
+        """Optional: the energy supplier's (or a smart meter's) previous-day gas and electricity sensors."""
+        if user_input is not None:
+            self._opts = _merge(self._opts, user_input, USAGE_KEYS)
+            return await self.async_step_rooms()
+        return self.async_show_form(step_id="usage", data_schema=_usage_schema(self._opts))
+
+    async def async_step_rooms(self, user_input=None):
+        """Offer to make a room for every thermostat found, grouped by Home Assistant area."""
+        planned = pending_rooms(self.hass, self._opts)
+        if not planned:
+            return self.async_create_entry(title="Climate Control", data={}, options=self._opts)
+        if user_input is not None:
+            if user_input["confirm"]:
+                self._opts = {**self._opts, CONF_ROOMS: list(self._opts.get(CONF_ROOMS, [])) + planned}
+            return self.async_create_entry(title="Climate Control", data={}, options=self._opts)
+        listing = "\n".join(f"- {p[CONF_ROOM_NAME]}: " + ", ".join(p[CONF_CLIMATES]) for p in planned)
+        return self.async_show_form(step_id="rooms", data_schema=vol.Schema({vol.Required("confirm", default=True): bool}), description_placeholders={"rooms": listing})
 
     async def async_step_energy(self, user_input=None):
         if user_input is not None:
@@ -47,7 +66,7 @@ class ClimateControlFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if self._queue:
             self._unit = self._queue.pop(0)
             return self.async_show_form(step_id="ac_unit_details", data_schema=_unit_schema({**DEFAULTS, **self._opts}, self._unit), description_placeholders={"unit": _unit_name(self.hass, self._unit)})
-        return self.async_create_entry(title="Climate Control", data={}, options=self._opts)
+        return await self.async_step_usage()
 
     async def async_step_ac_unit_details(self, user_input=None):
         errors = _ac_errors(user_input) if user_input is not None else {}

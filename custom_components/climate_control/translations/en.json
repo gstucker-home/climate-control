@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Climate Control",
-        "description": "Choose the switch that calls your boiler, and whether you heat with the boiler only or also with air conditioning units. Rooms are added afterwards from the integration's gear icon.",
+        "description": "Choose the switch that calls your boiler, and whether you heat with the boiler only or also with air conditioning units. The next steps are optional and you can change any of them later from the gear icon.",
         "data": {
           "boiler_switch": "Boiler switch",
           "frost_temp": "Frost protection temperature",
@@ -99,6 +99,28 @@
         "data_description": {
           "cop_table": "How efficiently this air conditioner heats at different outside temperatures: its COP (coefficient of performance), the kWh of heat it delivers for each kWh of electricity. Enter pairs of 'outside °C: COP', from the unit's datasheet or heating performance table (for example 7: 4.5, 2: 3.8, -7: 2.8). Do not use the seasonal SCOP figure, which is one average number. Colder than the lowest temperature listed, gas is used.",
           "ac_draw_w": "How much electricity this air conditioner draws while heating, in watts. Used to work out whether the battery can supply it. Replaced by the real measured figure once the unit has a power sensor and has run."
+        }
+      },
+      "usage": {
+        "title": "Energy usage sensors",
+        "description": "Optional. Sensors that report how much gas and electricity the whole house used yesterday, in kWh: the previous-day consumption sensors from your energy supplier's Home Assistant integration, or a smart meter. Climate Control uses them for the daily figures on the Usage tab. You can leave both empty and add them later under Configure, Energy usage sensors.",
+        "data": {
+          "gas_meter_sensor": "Gas used yesterday (kWh)",
+          "electricity_meter_sensor": "Electricity used yesterday (kWh)"
+        },
+        "data_description": {
+          "gas_meter_sensor": "An energy sensor in kWh holding the whole house's gas use for the previous day. Gas also covers hot water and cooking, so Climate Control works out the heating share from the boiler's run time.",
+          "electricity_meter_sensor": "An energy sensor in kWh holding the whole house's electricity use for the previous day. Shown for reference next to the air conditioners' own measured use."
+        }
+      },
+      "rooms": {
+        "title": "Add your rooms",
+        "description": "These rooms will be created from the thermostats Home Assistant already knows. Thermostats in the same Home Assistant area share a room:\n\n{rooms}\n\nUntick to skip this and add rooms yourself later from the gear icon.",
+        "data": {
+          "confirm": "Add these rooms"
+        },
+        "data_description": {
+          "confirm": "Tick to create all the rooms listed above. Schedules start empty; you set them up afterwards."
         }
       }
     },
