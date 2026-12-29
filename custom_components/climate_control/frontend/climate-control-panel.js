@@ -332,8 +332,9 @@ class ClimateControlPanel extends HTMLElement {
         const lines = Object.entries(c.rooms).map(([k, r]) => `${esc(u.rooms[k] || k)}: called at ${r.start_cur ?? "–"} °C (target ${r.start_tgt ?? "–"})${c.end ? `, ended at ${r.end_cur ?? "–"} °C` : ""}${r.peak != null && c.end ? `, peaked ${r.peak} °C` : ""}${r.overrun != null ? ` (${r.overrun >= 0 ? "+" : ""}${r.overrun} over)` : c.end ? " (measuring…)" : ""}`).join("<br>");
         return `<div class="row" style="align-items:flex-start"><span><b>${dd(c.start)} ${hm(c.start)}</b>${c.end ? " to " + hm(c.end) + ` (${mins} min)` : " (running)"}<div class="sub">${lines || "No room was calling (frost protection)"}</div></span></div>`;
       }).join("") : `<div class="sub">No boiler calls recorded in this period yet.</div>`) + `</div>`;
+    const heatK = {}; days.forEach((d) => Object.entries(d.room_heat || {}).forEach(([k, v]) => { heatK[k] = (heatK[k] || 0) + v; }));
     const rk = Object.keys(rooms).sort((a, b) => rooms[b] - rooms[a]);
-    h += `<div class="card"><h2>Rooms calling for heat</h2>` + (rk.length ? rk.map((k) => row(esc(u.rooms[k] || k), `${num(rooms[k] / 60)} h`)).join("") : `<div class="sub">No room has called for heat in this period.</div>`) + `</div>`;
+    h += `<div class="card"><h2>Rooms calling for heat</h2>` + (rk.length ? rk.map((k) => row(esc(u.rooms[k] || k), `${num(rooms[k] / 60)} h${heatK[k] ? ` · about ${num(heatK[k], 1)} kWh of heat` : ""}`, heatK[k] ? "Estimated from the room's radiator rating, the boiler flow temperature and the room temperature. An estimate, not a measurement." : "")).join("") : `<div class="sub">No room has called for heat in this period.</div>`) + `</div>`;
     if (u.elec_meter) h += `<div class="card"><h2>Whole-house electricity</h2>` + row("Used", days.some((d) => d.elec_kwh != null) ? `${num(sum((d) => d.elec_kwh))} kWh` : "not reported yet", "From your electricity meter sensor, for reference.") + `</div>`;
     h += `<div class="sub" style="margin:8px 4px">Measured by Climate Control from the day it was installed. Gas and electricity totals from the meter arrive a day late.</div>`;
     v.innerHTML = h;

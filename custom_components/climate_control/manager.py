@@ -49,7 +49,7 @@ class Manager:
         out = {}
         for r in self.opts.get(CONF_ROOMS, []):
             climates = list(r.get(CONF_CLIMATES) or ([r[CONF_CLIMATE]] if r.get(CONF_CLIMATE) else []))
-            out[slugify(r[CONF_ROOM_NAME])] = {"name": r[CONF_ROOM_NAME], "climates": climates, "climate": climates[0] if climates else None, "sensor": r.get(CONF_SENSOR), "ac": r.get(CONF_AC), "ac_power": r.get(CONF_AC_POWER)}
+            out[slugify(r[CONF_ROOM_NAME])] = {"name": r[CONF_ROOM_NAME], "climates": climates, "climate": climates[0] if climates else None, "sensor": r.get(CONF_SENSOR), "ac": r.get(CONF_AC), "ac_power": r.get(CONF_AC_POWER), "rad_watts": r.get(CONF_RAD_WATTS)}
         return out
 
     @property
@@ -498,7 +498,13 @@ class Manager:
         if (self.hass.states.get(self.boiler) or _Dummy).state == "on":
             day["boiler_min"] = day.get("boiler_min", 0) + 1
         rooms = day.setdefault("rooms", {})
+        boiler_running = (self.hass.states.get(self.boiler) or _Dummy).state == "on"
+        flow, drop = float(self.opts.get(CONF_FLOW_TEMP, 74.0)), float(self.opts.get(CONF_FLOW_DROP, 20.0))
         for key, r in self.rooms.items():
+            if boiler_running and r.get("rad_watts") and any(c in self._calling for c in r["climates"]):
+                watts = usage.radiator_output(float(r["rad_watts"]), flow, drop, self._room_temps(key)[0])
+                heat = day.setdefault("room_heat", {})
+                heat[key] = heat.get(key, 0.0) + watts / 60000.0  # kWh in this minute
             if any((self._usable(c) or _Dummy).attributes.get("hvac_action") == "heating" for c in r["climates"]):
                 rooms[key] = rooms.get(key, 0) + 1
         if self.ac_mode:
@@ -602,7 +608,7 @@ class Manager:
             heat = sum(a["heat_kwh"] for a in ac.values())
             est = fit["per_hour"] * hours if fit else None
             out.append({
-                "date": date, "boiler_hours": round(hours, 2), "boiler_starts": d.get("boiler_starts", 0), "rooms": d.get("rooms", {}),
+                "date": date, "room_heat": {k: round(v, 3) for k, v in d.get("room_heat", {}).items()}, "boiler_hours": round(hours, 2), "boiler_starts": d.get("boiler_starts", 0), "rooms": d.get("rooms", {}),
                 "gas_kwh": d.get("gas_kwh"), "elec_kwh": d.get("elec_kwh"),
                 "gas_heat_kwh_est": None if est is None else round(est, 2),
                 "gas_heat_cost_est": None if est is None else round(est * gas_p / 100, 2),

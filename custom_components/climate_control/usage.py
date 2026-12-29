@@ -17,3 +17,13 @@ def fit(points: list[tuple[float, float]]):
     if slope <= 0:
         return None
     return {"per_hour": round(slope, 3), "base": round(max(0.0, my - slope * mx), 2), "days": n}
+
+
+def radiator_output(rated_w: float, flow: float, drop: float, room: float | None) -> float:
+    """Watts a radiator gives now. The rating is for water averaging 50 C above the room; output scales with that difference to the power 1.3."""
+    room = 20.0 if room is None else room
+    mean_water = flow - drop / 2.0
+    diff = mean_water - room
+    if diff <= 0 or rated_w <= 0:
+        return 0.0
+    return rated_w * (diff / 50.0) ** 1.3

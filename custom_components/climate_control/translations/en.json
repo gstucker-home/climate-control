@@ -12,7 +12,9 @@
           "off_delay_minutes": "Delay before switching off",
           "heating_mode": "Heating type",
           "heat_start_gap": "Start heating when this far below target (°C)",
-          "heat_stop_gap": "Stop heating when this far above target (°C)"
+          "heat_stop_gap": "Stop heating when this far above target (°C)",
+          "flow_temp": "Central heating flow temperature (°C)",
+          "flow_drop": "Drop between flow and return (°C)"
         },
         "data_description": {
           "boiler_switch": "The switch that turns your boiler on and off (for example the Shelly wired to the boiler). Climate Control switches it on when any room needs heat.",
@@ -22,7 +24,9 @@
           "off_delay_minutes": "When no room needs heat any more, wait this many minutes before switching the boiler off.",
           "heating_mode": "Boiler only: rooms are heated by the boiler. Boiler and air conditioning: Climate Control also uses air conditioners and picks whichever is cheaper to heat each room.",
           "heat_start_gap": "A room only calls the boiler once it is at least this many degrees below its target, so it does not fire up for 0.1 °C. Once calling, it carries on until it reaches the stop point. 0 means any shortfall calls for heat.",
-          "heat_stop_gap": "Once a room is calling for heat, it keeps calling until it is this many degrees above its target. 0 means it stops when the target is reached. A small value like 0.2 gives the boiler longer, less frequent runs."
+          "heat_stop_gap": "Once a room is calling for heat, it keeps calling until it is this many degrees above its target. 0 means it stops when the target is reached. A small value like 0.2 gives the boiler longer, less frequent runs.",
+          "flow_temp": "The temperature the boiler sends to the radiators, from its central heating dial (Greenstar dial 5 is about 74 °C). Used to estimate how much heat each radiator gives.",
+          "flow_drop": "How much the water cools going round the radiators, normally 10 to 20 °C on a modern condensing boiler. Climate Control uses the average of flow and return as the radiator's water temperature."
         }
       },
       "energy": {
@@ -133,7 +137,9 @@
           "off_delay_minutes": "Delay before switching off",
           "heating_mode": "Heating type",
           "heat_start_gap": "Start heating when this far below target (°C)",
-          "heat_stop_gap": "Stop heating when this far above target (°C)"
+          "heat_stop_gap": "Stop heating when this far above target (°C)",
+          "flow_temp": "Central heating flow temperature (°C)",
+          "flow_drop": "Drop between flow and return (°C)"
         },
         "data_description": {
           "boiler_switch": "The switch that turns your boiler on and off (for example the Shelly wired to the boiler). Climate Control switches it on when any room needs heat.",
@@ -143,7 +149,9 @@
           "off_delay_minutes": "When no room needs heat any more, wait this many minutes before switching the boiler off.",
           "heating_mode": "Boiler only: rooms are heated by the boiler. Boiler and air conditioning: Climate Control also uses air conditioners and picks whichever is cheaper to heat each room.",
           "heat_start_gap": "A room only calls the boiler once it is at least this many degrees below its target, so it does not fire up for 0.1 °C. Once calling, it carries on until it reaches the stop point. 0 means any shortfall calls for heat.",
-          "heat_stop_gap": "Once a room is calling for heat, it keeps calling until it is this many degrees above its target. 0 means it stops when the target is reached. A small value like 0.2 gives the boiler longer, less frequent runs."
+          "heat_stop_gap": "Once a room is calling for heat, it keeps calling until it is this many degrees above its target. 0 means it stops when the target is reached. A small value like 0.2 gives the boiler longer, less frequent runs.",
+          "flow_temp": "The temperature the boiler sends to the radiators, from its central heating dial (Greenstar dial 5 is about 74 °C). Used to estimate how much heat each radiator gives.",
+          "flow_drop": "How much the water cools going round the radiators, normally 10 to 20 °C on a modern condensing boiler. Climate Control uses the average of flow and return as the radiator's water temperature."
         }
       },
       "add_room": {
@@ -203,13 +211,15 @@
           "climates": "Thermostats",
           "temp_sensor": "Room temperature sensor (optional)",
           "ac_climate": "Air conditioner heating this room (optional)",
-          "ac_power": "Power sensor measuring this air conditioner (optional, for example a Shelly EM channel)"
+          "ac_power": "Power sensor measuring this air conditioner (optional, for example a Shelly EM channel)",
+          "radiator_watts": "Total radiator output (W)"
         },
         "data_description": {
           "climates": "The radiator thermostats or valves that belong to this room.",
           "temp_sensor": "A room temperature sensor. If set, valves that accept an outside reading (such as the Sonoff TRVZB) use it instead of their own, and it is used for the room's reading.",
           "ac_climate": "The air conditioner that heats and cools this room. Choose it only if this room has one.",
-          "ac_power": "A power sensor measuring this air conditioner (for example a Shelly EM channel). Lets Climate Control learn how much electricity it really uses."
+          "ac_power": "A power sensor measuring this air conditioner (for example a Shelly EM channel). Lets Climate Control learn how much electricity it really uses.",
+          "radiator_watts": "The room's radiators added together at the standard rating (water 50 °C above the room, often printed as 'ΔT50' on the data sheet or in the radiator's specification). Optional. Used on the Usage tab to estimate the heat each room takes."
         }
       },
       "energy": {

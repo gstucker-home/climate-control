@@ -72,6 +72,8 @@ def _settings_schema(o):
         vol.Required(CONF_OFF_DELAY, default=o.get(CONF_OFF_DELAY, 1)): sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=30, step=1, unit_of_measurement="min")),
         vol.Required(CONF_HEAT_START_GAP, default=o.get(CONF_HEAT_START_GAP, 0.5)): sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=3, step=0.1, unit_of_measurement="°C")),
         vol.Required(CONF_HEAT_STOP_GAP, default=o.get(CONF_HEAT_STOP_GAP, 0.0)): sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=3, step=0.1, unit_of_measurement="°C")),
+        vol.Required(CONF_FLOW_TEMP, default=o.get(CONF_FLOW_TEMP, 74.0)): sel.NumberSelector(sel.NumberSelectorConfig(min=30, max=90, step=1, unit_of_measurement="°C")),
+        vol.Required(CONF_FLOW_DROP, default=o.get(CONF_FLOW_DROP, 20.0)): sel.NumberSelector(sel.NumberSelectorConfig(min=5, max=30, step=1, unit_of_measurement="°C")),
     })
 
 
@@ -335,6 +337,8 @@ class OptionsFlow(config_entries.OptionsFlow):
             new = {CONF_ROOM_NAME: self._editing, CONF_CLIMATES: user_input[CONF_CLIMATES]}
             if user_input.get(CONF_SENSOR):
                 new[CONF_SENSOR] = user_input[CONF_SENSOR]
+            if user_input.get(CONF_RAD_WATTS):
+                new[CONF_RAD_WATTS] = float(user_input[CONF_RAD_WATTS])
             if user_input.get(CONF_AC):
                 new[CONF_AC] = user_input[CONF_AC]
                 if user_input.get(CONF_AC_POWER):
@@ -345,6 +349,8 @@ class OptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_CLIMATES, default=_climates(cur)): sel.EntitySelector(sel.EntitySelectorConfig(domain="climate", multiple=True, exclude_entities=self._used(skip=self._editing))),
             sensor_key: sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="temperature")),
         }
+        fields[vol.Optional(CONF_RAD_WATTS, description={"suggested_value": cur.get(CONF_RAD_WATTS)}) if cur.get(CONF_RAD_WATTS) else vol.Optional(CONF_RAD_WATTS)] = sel.NumberSelector(
+            sel.NumberSelectorConfig(min=0, max=10000, step=50, unit_of_measurement="W"))
         units = o.get(CONF_AC_UNITS) or []
         if o.get(CONF_MODE) == MODE_COMBI_AC and units:
             fields[vol.Optional(CONF_AC, description={"suggested_value": cur.get(CONF_AC)}) if cur.get(CONF_AC) else vol.Optional(CONF_AC)] = sel.EntitySelector(
