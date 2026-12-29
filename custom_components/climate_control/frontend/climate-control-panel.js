@@ -314,8 +314,10 @@ class ClimateControlPanel extends HTMLElement {
     const R = this._grange || "7", M = this._gmeasure || "gas";
     const from = { today: iso(new Date(now)), "7": iso(new Date(now - 6 * 864e5)), "30": iso(new Date(now - 29 * 864e5)) }[R];
     const days = u.days.filter((d) => d.date >= from), eff = u.boiler_eff / 100, gp = u.gas_price;
-    const PAL = ["#4e9fe5", "#f2a33a", "#6cc070", "#d95d7c", "#9a7fd1", "#3cc4b8", "#e0d04a", "#a5826a", "#7aa2f7", "#e07a5f"], keys = Object.keys(u.rooms), colorOf = {};
-    keys.forEach((k, i) => { colorOf[k] = PAL[i % PAL.length]; });
+    const PAL = ["#4e9fe5", "#f2a33a", "#6cc070", "#d95d7c", "#9a7fd1", "#3cc4b8", "#e0d04a", "#a5826a", "#7aa2f7", "#e07a5f"], allKeys = Object.keys(u.rooms), colorOf = {};
+    const acKeys = this._gdemo ? allKeys.filter((k) => /living|lounge|main bed/i.test(u.rooms[k])) : allKeys.filter((k) => ((this._data.rooms.find((r) => r.key === k) || {}).ac));
+    const keys = M === "vs" ? acKeys : allKeys;
+    allKeys.forEach((k, i) => { colorOf[k] = PAL[i % PAL.length]; });
     const heat = (d, k) => (d.room_heat || {})[k] || 0, eq = (d, k) => ((d.room_ac_eq || {})[k] || { cost: 0 }).cost;
     const fmt = { gas: (x) => x.toFixed(1) + " kWh", cost: (x) => "£" + x.toFixed(2), hours: (x) => x.toFixed(1) + " h" }[M === "vs" ? "cost" : M];
     const tot = (k, f) => days.reduce((a, d) => a + f(d, k), 0);
@@ -334,7 +336,7 @@ class ClimateControlPanel extends HTMLElement {
       `<div style="flex:1;display:flex;align-items:flex-end;gap:8px;height:${H}px;border-left:1px solid var(--divider-color,#444);border-bottom:1px solid var(--divider-color,#444);padding:0 6px">` +
       bars.map((b) => `<div style="flex:1;display:flex;align-items:flex-end;justify-content:center;gap:3px;height:100%" title="${esc(u.rooms[b.k])}: ${M === "vs" ? "gas " + fmt(b.v) + ", air conditioner " + fmt(b.a) : fmt(b.v)}"><div style="width:${M === "vs" ? "45%" : "70%"};height:${(b.v / top * 100).toFixed(1)}%;min-height:${b.v > 0 ? 2 : 0}px;background:${colorOf[b.k]};border-radius:3px 3px 0 0"></div>${M === "vs" ? `<div style="width:45%;height:${(b.a / top * 100).toFixed(1)}%;min-height:${b.a > 0 ? 2 : 0}px;background:${colorOf[b.k]};opacity:.45;border-radius:3px 3px 0 0"></div>` : ""}</div>`).join("") + `</div></div>` +
       `<div style="display:flex;gap:6px"><div style="width:${String(fv(top)).length * 7 + 6}px"></div><div style="flex:1;display:flex;gap:8px;padding:0 6px">${bars.map((b) => `<div style="flex:1;text-align:center;font-size:11px;line-height:1.2;overflow-wrap:anywhere" class="sub">${esc(u.rooms[b.k])}<br><b>${fmt(b.v)}</b></div>`).join("")}</div></div>` +
-      (M === "vs" ? `<div class="sub" style="margin-top:8px">Solid bar: gas cost. Pale bar: what the same heat would cost with an air conditioner in that room.</div>` : "") + `</div>`;
+      (M === "vs" ? `<div class="sub" style="margin-top:8px">Only rooms with an air conditioner are shown. Solid bar: gas cost. Pale bar: what the same heat would cost with an air conditioner in that room.</div>` : "") + `</div>`;
     if (R !== "today") {
       const dd = days.slice().reverse(), dt = (d) => keys.reduce((a, k) => a + val(d, k), 0), dmx = Math.max(0.0001, ...dd.map(dt));
       h += `<div class="card"><h2>Per day</h2><div class="sub" style="margin-bottom:6px">${M === "vs" ? "Gas cost" : label}, one column per day, stacked by room.</div><div style="display:flex;align-items:flex-end;gap:3px;height:140px;border-bottom:1px solid var(--divider-color,#444)">` +
