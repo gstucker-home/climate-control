@@ -31,6 +31,7 @@ class Manager:
         self.data: dict = {"away": False, "rooms": {}, "pre_away": {}}
         self._boiler_task: asyncio.Task | None = None
         self._guards: dict[str, callable] = {}
+        self._boiler_want = None
         self._calling: set = set()  # thermostats currently counted as calling for heat (for the start and stop gap)
         self._unsubs: list = []
         self._ctx = Context()  # every command Climate Control sends carries this, so its own changes are not mistaken for manual ones
@@ -774,8 +775,12 @@ class Manager:
 
     @callback
     def evaluate_boiler(self) -> None:
+        want = self.demand()
         if self._boiler_task and not self._boiler_task.done():
+            if self._boiler_want == want:
+                return  # already waiting to do exactly this: restarting it would keep resetting the off delay and the boiler would never switch off
             self._boiler_task.cancel()
+        self._boiler_want = want
         # a background task: the boiler waits (off delay, minimum on time) can last minutes and must not hold up Home Assistant starting
         self._boiler_task = self.hass.async_create_background_task(self._boiler_run(), "climate_control_boiler")
 
