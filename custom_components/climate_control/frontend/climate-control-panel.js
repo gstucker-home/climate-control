@@ -43,7 +43,7 @@ const CSS = `
 .row:last-child{border-bottom:none}
 .sub{font-size:12px;color:var(--secondary-text-color)}
 .banner{background:var(--warning-color,#ffa600);color:#000;border-radius:12px;padding:10px 16px;margin-bottom:12px}
-[hidden]{display:none!important}.rooms{display:flex;flex-wrap:wrap;justify-content:center;gap:12px}.rooms>*{box-sizing:border-box;flex:0 1 240px;min-width:0}
+[hidden]{display:none!important}.rooms{display:flex;flex-wrap:wrap;justify-content:center;gap:12px}.rooms>*{box-sizing:border-box;flex:0 1 230px;min-width:0}
 .room{position:relative}.room .ctl{padding:0}
 .modal{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center}.mbox{background:var(--card-background-color,#1c1c1c);border-radius:12px;padding:14px;width:min(420px,92vw);max-height:90vh;overflow:auto}.dialwrap{position:relative}.dialov{position:absolute;inset:0;z-index:3;cursor:pointer}.lockov{display:none;position:absolute;inset:0;z-index:4;cursor:not-allowed;background:rgba(0,0,0,.0)}
 .locked .lockov{display:block}.locked .ctl{opacity:.5;filter:grayscale(.5)}
