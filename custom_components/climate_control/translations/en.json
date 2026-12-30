@@ -288,11 +288,13 @@
         "description": "Radiator size is used to estimate how much gas each room uses; a room with several radiators adds them up. A room temperature sensor is optional: valves that accept an outside reading (such as the Sonoff TRVZB) will use it instead of their own sensor.",
         "data": {
           "radiator_watts": "Radiator output",
-          "temp_sensor": "Room temperature sensor"
+          "temp_sensor": "Room temperature sensor",
+          "boiler_call": "Counts towards boiler calls"
         },
         "data_description": {
           "radiator_watts": "The radiator output at the standard rating (water 50 °C above the room), from the radiator label or a heat output calculator.",
-          "temp_sensor": "Optional. Leave empty to use the thermostat's own reading."
+          "temp_sensor": "Optional. Leave empty to use the thermostat's own reading.",
+          "boiler_call": "On by default. Turn it off to keep this thermostat working and on its schedule, but leave it out of boiler calls, boiler time and the gas figures. For example while a valve is not on a radiator, or until the boiler switch is wired in."
         }
       }
     },

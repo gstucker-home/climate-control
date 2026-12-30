@@ -10,6 +10,7 @@ CONF_HEAT_STOP_GAP = "heat_stop_gap"    # degrees above target before it stops c
 CONF_ROOMS = "rooms"  # before 2.1.0 only: rooms are now Home Assistant areas, and this list is migrated away
 CONF_AREA_KEYS = "area_keys"  # {area_id: key}: the key an area's data and entities were stored under before areas were used directly
 CONF_THERMOSTATS = "thermostats"  # {climate entity: {radiator_watts, temp_sensor}}: settings that belong to one radiator thermostat
+CONF_BOILER_CALL = "boiler_call"  # per thermostat: False keeps it controlled and scheduled but out of boiler demand, calls and gas figures
 CONF_AC_AREAS = "ac_areas"  # {area_id: air conditioner entity}: used only when the unit has no area of its own
 CONF_ROOM_NAME = "name"
 CONF_CLIMATE = "climate_entity"  # legacy single thermostat

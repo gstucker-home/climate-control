@@ -912,11 +912,17 @@ class Manager:
                     await self.hass.services.async_call("number", "set_value", {"entity_id": num, "value": val})
 
     # ---- boiler --------------------------------------------------------
+    @property
+    def boiler_climates(self) -> list[str]:
+        """Thermostats that count towards boiler calls (all, unless one is set to 'counts towards boiler calls: off')."""
+        t = self.opts.get(CONF_THERMOSTATS) or {}
+        return [c for c in self.all_climates if (t.get(c) or {}).get(CONF_BOILER_CALL, True)]
+
     def demand(self) -> bool:
         boiler_on = self._call_on
         start, stop = float(self.opts.get(CONF_HEAT_START_GAP, 0.5)), float(self.opts.get(CONF_HEAT_STOP_GAP, 0.0))
         result = False
-        for c in self.all_climates:
+        for c in self.boiler_climates:
             st = self._usable(c)
             if st is None:
                 self._calling.discard(c)

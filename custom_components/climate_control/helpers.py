@@ -4,7 +4,7 @@ from __future__ import annotations
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.util import slugify
 
-from .const import (CONF_AC, CONF_AC_AREAS, CONF_AC_POWER, CONF_AC_PROFILES, CONF_AC_UNITS, CONF_AREA_KEYS, CONF_CLIMATE, CONF_CLIMATES, CONF_RAD_WATTS,
+from .const import (CONF_AC, CONF_AC_AREAS, CONF_AC_POWER, CONF_BOILER_CALL, CONF_AC_PROFILES, CONF_AC_UNITS, CONF_AREA_KEYS, CONF_CLIMATE, CONF_CLIMATES, CONF_RAD_WATTS,
                     CONF_ROOM_NAME, CONF_ROOMS, CONF_SENSOR, CONF_THERMOSTATS, DOMAIN)
 
 
@@ -47,7 +47,8 @@ def build_rooms(hass, options) -> dict[str, dict]:
         watts = sum(float(t[CONF_RAD_WATTS]) for c in climates if (t := tset.get(c) or {}).get(CONF_RAD_WATTS)) or None
         ac = next((u for u in units if area_id(hass, u) == a), None) or ac_areas.get(a)
         out[key] = {"name": area.name, "area_id": a, "climates": climates, "climate": climates[0], "sensor": sensor, "ac": ac,
-                    "ac_power": (profiles.get(ac) or {}).get(CONF_AC_POWER) if ac else None, "rad_watts": watts}
+                    "ac_power": (profiles.get(ac) or {}).get(CONF_AC_POWER) if ac else None, "rad_watts": watts,
+                    "boiler_call": any((tset.get(c) or {}).get(CONF_BOILER_CALL, True) for c in climates)}
     return out
 
 

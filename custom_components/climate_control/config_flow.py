@@ -308,6 +308,8 @@ class OptionsFlow(config_entries.OptionsFlow):
                 mine[CONF_RAD_WATTS] = float(user_input[CONF_RAD_WATTS])
             if user_input.get(CONF_SENSOR):
                 mine[CONF_SENSOR] = user_input[CONF_SENSOR]
+            if not user_input.get(CONF_BOILER_CALL, True):
+                mine[CONF_BOILER_CALL] = False
             all_t = {k: v for k, v in (o.get(CONF_THERMOSTATS) or {}).items() if k != self._thermo}
             if mine:
                 all_t[self._thermo] = mine
@@ -318,4 +320,5 @@ class OptionsFlow(config_entries.OptionsFlow):
         return self.async_show_form(step_id="thermostat_details", data_schema=vol.Schema({
             watts: sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=10000, step=50, unit_of_measurement="W")),
             sensor: sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="temperature")),
+            vol.Required(CONF_BOILER_CALL, default=cur.get(CONF_BOILER_CALL, True)): bool,
         }), description_placeholders={"thermostat": (st.attributes.get("friendly_name") if st else None) or self._thermo})
