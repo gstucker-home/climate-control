@@ -230,7 +230,7 @@ class ClimateControlPanel extends HTMLElement {
       update: () => {
         const away = (this._st(d.away_entity) || {}).state === "on";
         const dem = (this._st(d.demand_entity) || {}).state === "on";
-        const boiler = (this._st(d.boiler) || {}).state;
+        const boiler = (this._st(d.boiler) || {}).state, boilerBad = !boiler || ["unavailable", "unknown"].includes(boiler);
         const np = (this._pending || []).length;
         const calling = away ? [] : (d.calling || []);
         const cool = !!d.cooling_entity && (this._st(d.cooling_entity) || {}).state === "on";
@@ -240,9 +240,10 @@ class ClimateControlPanel extends HTMLElement {
         const awayRow = `<div class="row"><span title="Works in both heating and cooling mode: turns every air conditioner off and holds every radiator at the frost temperature, so the boiler only runs to stop the house freezing. Controls are locked until Away mode is switched off.">Away mode<div class="sub">Heating and cooling: air conditioners off, radiators held at frost protection</div></span><button class="sw ${away ? "on" : ""}" data-act="flag" data-e="${d.away_entity}"></button></div>`;
         top.innerHTML = (np ? `<div class="card" style="border-color:var(--primary-color)"><div class="row"><span>${np} new thermostat room${np > 1 ? "s" : ""} found</span><button class="bt on" data-act="tab" data-t="settings">Review</button></div></div>` : "") +
           (away ? `<div class="banner">✈ <b>Away mode is on.</b> ${cool ? "The air conditioners are off and the radiator valves are held at the frost temperature" : `Thermostats are held at the frost temperature (${d.frost} °C) and the boiler only runs for frost protection`}. Controls are locked until Away mode is switched off.</div>` : "") +
+          (boilerBad && !cool ? `<div class="banner">${DOT.r} <b>The boiler switch is unavailable.</b> Home Assistant cannot reach it, so heating calls cannot be sent and boiler time and starts are not being counted. Check that it has power and Wi-Fi.</div>` : "") +
           `<div class="card"><h2>House</h2>${modeBtns}${awayRow}</div>` +
           (cool ? `<div class="card"><h2>Cooling</h2>${acRow("cooling")}<div class="sub" style="margin-top:6px">The air conditioners follow each room's cooling schedule. Rooms without an air conditioner are hidden while cooling.</div></div>`
-            : `<div class="card"><h2>Heating</h2><div class="row"><span>Boiler heating call<div class="sub">${calling.length ? "Calling for heat: " + calling.map(esc).join(", ") : boiler === "on" ? "No room is calling now. The boiler is finishing its minimum on-time or off delay." : "No room is calling for heat."}</div></span><span>${boiler === "on" ? (calling.length ? DOT.g + " Running" : DOT.o + " Run-down") : DOT.b + " Idle"}</span></div>${d.ac_mode ? acRow("heating") : ""}</div>`);
+            : `<div class="card"><h2>Heating</h2><div class="row"><span>Boiler heating call<div class="sub">${boilerBad ? "Boiler switch unavailable. " + (calling.length ? "Calling for heat: " + calling.map(esc).join(", ") : "No room is calling for heat.") : calling.length ? "Calling for heat: " + calling.map(esc).join(", ") : boiler === "on" ? "No room is calling now. The boiler is finishing its minimum on-time or off delay." : "No room is calling for heat."}</div></span><span>${boilerBad ? DOT.r + " Unavailable" : boiler === "on" ? (calling.length ? DOT.g + " Running" : DOT.o + " Run-down") : DOT.b + " Idle"}</span></div>${d.ac_mode ? acRow("heating") : ""}</div>`);
         top.querySelectorAll("button[data-md]").forEach((btn) => btn.onclick = async () => {
           const toCool = btn.dataset.md === "cool";
           if (toCool === cool) return;
