@@ -31,7 +31,7 @@
       },
       "energy": {
         "title": "Electricity and gas prices",
-        "description": "What you pay for gas and electricity. Used to work out whether gas or the air conditioner is cheaper for heating right now. Prices are in pence per kWh. The values shown are examples: use the ones from your own tariff.",
+        "description": "{intro}",
         "data": {
           "gas_price": "Gas price",
           "boiler_efficiency": "Boiler efficiency (how much of the gas becomes heat)",
@@ -167,7 +167,7 @@
       },
       "energy": {
         "title": "Electricity and gas prices",
-        "description": "What you pay for gas and electricity. Used to work out whether gas or the air conditioner is cheaper for heating right now. Prices are in pence per kWh. The values shown are examples: use the ones from your own tariff.",
+        "description": "{intro}",
         "data": {
           "gas_price": "Gas price",
           "boiler_efficiency": "Boiler efficiency (how much of the gas becomes heat)",

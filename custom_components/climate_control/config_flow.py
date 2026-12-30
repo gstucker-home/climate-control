@@ -12,6 +12,14 @@ from .cost import parse_cop_table
 from .helpers import thermostats
 
 
+def _energy_intro(hass) -> str:
+    """The text above the price form: short when Energy Advisor supplies the prices, the full explanation otherwise."""
+    if energy.advisor_installed(hass):
+        return "Energy Advisor is installed, so it supplies your electricity and gas prices and your battery details. Only your boiler's efficiency is needed here."
+    return ("What you pay for gas and electricity. Used to work out whether gas or the air conditioner is cheaper for heating right now. "
+            "Prices are in pence per kWh. The values shown are examples: use the ones from your own tariff.")
+
+
 class ClimateControlFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
@@ -26,7 +34,10 @@ class ClimateControlFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(step_id="user", data_schema=_settings_schema({}))
 
     async def async_step_usage(self, user_input=None):
-        """Optional: the energy supplier's (or a smart meter's) previous-day gas and electricity sensors."""
+        """Optional: the energy supplier's (or a smart meter's) previous-day gas and electricity sensors. Skipped when Energy Advisor
+        is installed, because it supplies them (they can still be set under Configure, Energy usage sensors)."""
+        if user_input is None and energy.advisor_installed(self.hass):
+            return self.async_create_entry(title="Climate Control", data={}, options=self._opts)
         if user_input is not None:
             self._opts = _merge(self._opts, user_input, USAGE_KEYS)
             return self.async_create_entry(title="Climate Control", data={}, options=self._opts)
@@ -36,7 +47,8 @@ class ClimateControlFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             self._opts = _merge(self._opts, user_input, _price_keys(self.hass))
             return await (self.async_step_ac() if energy.advisor_installed(self.hass) else self.async_step_battery())
-        return self.async_show_form(step_id="energy", data_schema=_prices_schema({**DEFAULTS, **self._opts}, energy.advisor_installed(self.hass)))
+        return self.async_show_form(step_id="energy", data_schema=_prices_schema({**DEFAULTS, **self._opts}, energy.advisor_installed(self.hass)),
+                                    description_placeholders={"intro": _energy_intro(self.hass)})
 
     async def async_step_battery(self, user_input=None):
         if user_input is not None:
@@ -233,7 +245,8 @@ class OptionsFlow(config_entries.OptionsFlow):
         base = self._base()
         if user_input is not None:
             return await self._finish(base, user_input, _price_keys(self.hass), self.async_step_ac if energy.advisor_installed(self.hass) else self.async_step_battery)
-        return self.async_show_form(step_id="energy", data_schema=_prices_schema({**DEFAULTS, **base}, energy.advisor_installed(self.hass)))
+        return self.async_show_form(step_id="energy", data_schema=_prices_schema({**DEFAULTS, **base}, energy.advisor_installed(self.hass)),
+                                    description_placeholders={"intro": _energy_intro(self.hass)})
 
     async def async_step_battery(self, user_input=None):
         base = self._base()
