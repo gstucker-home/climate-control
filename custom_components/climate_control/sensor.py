@@ -72,7 +72,7 @@ class EnergySensor(CCEntity, SensorEntity):
     @property
     def extra_state_attributes(self):
         e = self.manager.energy()
-        return {"outside_temperature": e["outside"], "efficiency_now": e["cop"], "price_band": e["band"], "note": e["reason"]}
+        return {"outside_temperature": e["outside"], "efficiency_now": e["cop"], "price_band": e["band"], "energy_source": e["source"], "note": e["reason"]}
 
 
 class HeatingMethod(CCEntity, SensorEntity):

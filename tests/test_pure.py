@@ -49,4 +49,24 @@ assert usage.fit([(1, 10)] * 4) is None  # too few days
 pts = [(h, 5 + 8 * h) for h in (1, 2, 3, 4, 5, 6)]
 f = usage.fit(pts); assert f and abs(f["per_hour"] - 8) < 0.01 and abs(f["base"] - 5) < 0.1
 assert usage.fit([(2, 20)] * 8) is None  # no variation: nothing to learn
+# Energy Advisor: its figures must give the same price as the built-in battery maths when fed the equivalent situation
+bo = {**o, CONF_BATTERY: True, CONF_BATTERY_MAX_KW: 3.0, CONF_BATTERY_RT: 90, CONF_BATTERY_RESERVE: 20, CONF_RATE_PEAK: 0.0}
+batt = 12.68 / 0.9                                             # what a battery kWh costs: night rate over round-trip efficiency
+adv = lambda load_w, band="day", src="battery", eff=batt: {"grid_price": 30.49, "effective_price": eff, "band": band, "cheap_source": src, "headroom_essential_w": 3000 - load_w}
+for batt_w, ac_w, draw in ((1000, 500, 1000), (2800, 0, 1000), (3000, 0, 1000), (0, 0, 1000), (1500, 900, 1200)):
+    local = cost.electric_price(T(12, 0), bo, 80, batt_w, ac_w)
+    remote = cost.advisor_price(adv(batt_w), ac_w, draw)       # house load equals what the battery supplies (no solar)
+    bo2 = {**bo, CONF_AC_DRAW_W: draw}
+    local = cost.electric_price(T(12, 0), bo2, 80, batt_w, ac_w)
+    assert abs(local[0] - remote[0]) < 1e-9 and local[1] == remote[1], (batt_w, ac_w, draw, local, remote)
+assert cost.advisor_price(adv(0, band="night", eff=30.49), 0, 1000) == (30.49, "night")      # night: the grid price, whatever the effective price says
+assert cost.advisor_price({"grid_price": 30.49, "effective_price": 30.49, "band": "day"}, 0, 1000) == (30.49, "day")  # nothing cheaper on offer
+assert cost.advisor_price(adv(3000), 0, 1000) == (30.49, "day")                                # no headroom at all: grid price
+assert cost.advisor_price(adv(0, src="solar", eff=12.0), 0, 1000) == (12.0, "solar")         # solar spare is labelled as solar
+assert cost.advisor_price({"grid_price": 30.49, "band": "peak"}, 0, 1000) == (30.49, "peak")  # no effective price published
+assert cost.advisor_price({"grid_price": 30.49, "effective_price": 12.0, "band": "day"}, 0, 1000) == (12.0, "battery")  # no headroom figure: assume it fits
+snap = cost.snapshot(bo, T(12, 0), 5.0, None, None, None, 0.0, electric=(10.0, "solar"))
+assert snap["electric_price"] == 10.0 and snap["band"] == "solar" and snap["ac_cost"] is not None
+assert cost.snapshot(bo, T(12, 0), 5.0, 80, None, 0, 0.0)["electric_price"] == round(cost.electric_price(T(12, 0), bo, 80, 0, 0.0)[0], 2)  # no override: unchanged
+
 print("all pure tests passed")

@@ -16,7 +16,7 @@ from homeassistant.helpers.event import async_call_later, async_track_state_chan
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util, slugify
 
-from . import cost, usage
+from . import cost, energy, usage
 from .const import *
 from .helpers import build_rooms
 from .schedule import DAYS, active_temp, clean_steps, next_change
@@ -139,7 +139,11 @@ class Manager:
         opts[CONF_AC_DRAW_W] = draw
         ac_w = sum(w for r in self.rooms.values() if (w := self._watts(r["ac_power"])) is not None)
         choice, since = self._choices.get(ac, (None, None))
-        snap = cost.snapshot(opts, dt_util.now(), outside, self._number(self.opts.get(CONF_BATTERY_SOC)), choice, self._watts(self.opts.get(CONF_BATTERY_PSENSOR)), ac_w)
+        prov = energy.provider(self)  # Energy Advisor when it is answering, else the settings typed here
+        opts[CONF_GAS_PRICE] = prov.gas_price()
+        now_local = dt_util.now()
+        snap = cost.snapshot(opts, now_local, outside, self._number(self.opts.get(CONF_BATTERY_SOC)), choice, self._watts(self.opts.get(CONF_BATTERY_PSENSOR)), ac_w, prov.electric(now_local, ac_w, draw))
+        snap["source"] = prov.source
         new, now = snap["cheapest"], dt_util.utcnow()
         held = since is not None and (now - since).total_seconds() < float(self.opts.get(CONF_SWAP, SWAP_MINUTES)) * 60
         if choice is not None and new != choice and held and not snap["reason"]:
@@ -338,7 +342,7 @@ class Manager:
         return None if t is None or t <= 0 else t
 
     def energy_sources(self) -> list[str]:
-        return [e for e in (self.opts.get(CONF_OUTSIDE), self.opts.get(CONF_BATTERY_SOC)) if e]
+        return [e for e in (self.opts.get(CONF_OUTSIDE), self.opts.get(CONF_BATTERY_SOC)) if e] + energy.provider(self).watched()
 
     def room_state(self, key: str) -> dict:
         return self.data["rooms"].setdefault(key, {"enabled": True, "ha": False, "steps": clean_steps({})})
@@ -575,7 +579,7 @@ class Manager:
                 rooms[key] = rooms.get(key, 0) + 1
         if self.ac_mode:
             ac_w = sum(w for r in self.rooms.values() if (w := self._watts(r["ac_power"])) is not None)
-            price = cost.electric_price(now, {**DEFAULTS, **self.opts}, self._number(self.opts.get(CONF_BATTERY_SOC)), self._watts(self.opts.get(CONF_BATTERY_PSENSOR)), ac_w)[0]
+            price = energy.provider(self).price(now, ac_w, self.opts.get(CONF_AC_DRAW_W))[0]
             for key, r in self.rooms.items():
                 w = self._watts(r["ac_power"]) if r["ac_power"] else None
                 if w is None:
@@ -669,7 +673,8 @@ class Manager:
     def _add_ac_equivalent(self, day: dict, key: str, heat_kwh: float) -> None:
         """What an air conditioner would have used for the same heat right now: electricity (kWh) and its cost (pence).
         Below the coldest point of the efficiency table the air conditioner is not used, so the gas cost is counted instead."""
-        if CONF_RATE_DAY not in self.opts:
+        prov = energy.provider(self)
+        if CONF_RATE_DAY not in self.opts and prov.source == "local":
             return
         profiles = self.opts.get(CONF_AC_PROFILES) or {}
         table_text = next((p.get(CONF_COP_TABLE) for p in profiles.values() if p.get(CONF_COP_TABLE)), None) or self.opts.get(CONF_COP_TABLE) or DEFAULTS.get(CONF_COP_TABLE)
@@ -679,16 +684,17 @@ class Manager:
             return
         eq = day.setdefault("room_ac_eq", {}).setdefault(key, {"kwh": 0.0, "cost_p": 0.0})
         if cop:
-            price = cost.electric_price(dt_util.now(), {**DEFAULTS, **self.opts}, self._number(self.opts.get(CONF_BATTERY_SOC)), self._watts(self.opts.get(CONF_BATTERY_PSENSOR)), 0.0)[0]
+            price = prov.price(dt_util.now(), 0.0, self.opts.get(CONF_AC_DRAW_W))[0]
             eq["kwh"] += heat_kwh / cop
             eq["cost_p"] += heat_kwh / cop * price
         else:
-            eq["cost_p"] += heat_kwh / (float(self.opts.get(CONF_BOILER_EFF, DEFAULTS[CONF_BOILER_EFF])) / 100.0) * float(self.opts.get(CONF_GAS_PRICE, DEFAULTS[CONF_GAS_PRICE]))
+            eq["cost_p"] += heat_kwh / (float(self.opts.get(CONF_BOILER_EFF, DEFAULTS[CONF_BOILER_EFF])) / 100.0) * prov.gas_price()
 
     def _pull_meters(self) -> None:
         """Yesterday's gas and electricity totals from the energy sensors the user chose, filed under the day they belong to."""
+        prov = energy.provider(self)
         for conf, field in ((CONF_GAS_METER, "gas_kwh"), (CONF_ELEC_METER, "elec_kwh")):
-            ent = self.opts.get(conf)
+            ent = prov.meter_entity(conf)
             st = self._usable(ent) if ent else None
             if st is None:
                 continue
@@ -703,7 +709,7 @@ class Manager:
     def usage_report(self) -> dict:
         """Daily records (newest first) with the derived figures the panel shows."""
         days = self.data.get("usage", {})
-        eff, gas_p = float(self.opts.get(CONF_BOILER_EFF, DEFAULTS[CONF_BOILER_EFF])), float(self.opts.get(CONF_GAS_PRICE, DEFAULTS[CONF_GAS_PRICE]))
+        eff, gas_p = float(self.opts.get(CONF_BOILER_EFF, DEFAULTS[CONF_BOILER_EFF])), energy.provider(self).gas_price()
         fit = usage.fit([(d.get("boiler_min", 0) / 60.0, d.get("gas_kwh")) for d in days.values() if d.get("gas_kwh") is not None])
         out = []
         for date in sorted(days, reverse=True)[:62]:
@@ -727,7 +733,7 @@ class Manager:
     def today(self) -> dict:
         """Today's running totals, for the daily sensors."""
         d = self.data.get("usage", {}).get(dt_util.now().date().isoformat(), {})
-        eff, gas_p = float(self.opts.get(CONF_BOILER_EFF, DEFAULTS[CONF_BOILER_EFF])) / 100.0, float(self.opts.get(CONF_GAS_PRICE, DEFAULTS[CONF_GAS_PRICE]))
+        eff, gas_p = float(self.opts.get(CONF_BOILER_EFF, DEFAULTS[CONF_BOILER_EFF])) / 100.0, energy.provider(self).gas_price()
         ac = d.get("ac", {})
         heat = sum(a["heat_kwh"] for a in ac.values())
         ac_cost = sum(a["cost_p"] for a in ac.values()) / 100.0

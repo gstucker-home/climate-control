@@ -84,6 +84,23 @@ def electric_price(now: datetime, o: dict, soc: float | None = None, battery_w: 
     return base, band
 
 
+def advisor_price(adv: dict, ac_w: float = 0.0, ac_draw_w: float = 1000.0) -> tuple[float, str]:
+    """Pence per kWh for an air conditioner, from Energy Advisor's figures, and the band: 'night', 'day', 'peak', 'solar',
+    'battery' or 'mixed'. Same idea as electric_price: the cheap supply covers the unit only as far as the headroom allows.
+    The headroom already counts the unit's own running draw as house load, so that draw is added back before comparing."""
+    grid, eff, band = float(adv["grid_price"]), adv.get("effective_price"), adv["band"]
+    if band == "night" or eff is None or float(eff) >= grid:
+        return grid, band
+    eff = float(eff)
+    head = adv.get("headroom_essential_w")
+    share = 1.0 if head is None else min(1.0, max(0.0, (float(head) + max(ac_w, 0.0)) / max(ac_draw_w, 1.0)))
+    if share >= 0.99:
+        return eff, "solar" if adv.get("cheap_source") == "solar" else "battery"
+    if share > 0:
+        return share * eff + (1 - share) * grid, "mixed"
+    return grid, band
+
+
 def decide(gas_cost: float, ac_cost: float | None, current: str | None = None, margin: float = 0.05) -> str:
     """'ac' or 'gas'. A margin and the current choice stop it flipping on tiny differences."""
     if ac_cost is None:
@@ -93,14 +110,14 @@ def decide(gas_cost: float, ac_cost: float | None, current: str | None = None, m
     return "ac" if ac_cost < gas_cost * (1 - margin) else "gas"
 
 
-def snapshot(o: dict, now: datetime, outside: float | None, soc: float | None, current: str | None = None, battery_w: float | None = None, ac_w: float = 0.0) -> dict:
-    """Everything the sensors and panel need, in one dict."""
+def snapshot(o: dict, now: datetime, outside: float | None, soc: float | None, current: str | None = None, battery_w: float | None = None, ac_w: float = 0.0, electric: tuple[float, str] | None = None) -> dict:
+    """Everything the sensors and panel need, in one dict. `electric` (price, band) replaces the built-in tariff and battery maths."""
     cfg = {**DEFAULTS, **o}
     try:
         table = parse_cop_table(cfg[CONF_COP_TABLE])
     except ValueError:
         table = None
-    price, band = electric_price(now, cfg, soc, battery_w, ac_w)
+    price, band = electric if electric is not None else electric_price(now, cfg, soc, battery_w, ac_w)
     gas = gas_heat_cost(float(cfg[CONF_GAS_PRICE]), float(cfg[CONF_BOILER_EFF]))
     cop = cop_at(table, outside) if table else None
     ac = price / cop if cop else None

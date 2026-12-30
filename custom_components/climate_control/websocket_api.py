@@ -7,6 +7,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar, entity_registry as er
 
 from .const import *
+from . import energy
 from .cost import parse_cop_table, parse_minutes
 from .helpers import set_thermostat_area, thermostats, without_area
 from homeassistant.util import slugify
@@ -61,6 +62,7 @@ def ws_get(hass, connection, msg):
         "hold_minutes": m.opts.get(CONF_HOLD_MINUTES, HOLD_MINUTES),
         "cooling_entity": ent("switch", "cooling_mode") if m.ac_mode else None,
         "energy": m.energy() if m.ac_mode else None,
+        **energy.status(m),
         "energy_units": [{"entity": u, "name": (hass.states.get(u).attributes.get("friendly_name") if hass.states.get(u) else u), **{k: e[k] for k in ("ac_cost", "cop", "cheapest")}}
                          for u in (m.opts.get(CONF_AC_UNITS) or []) for e in [m.energy(u)]] if m.ac_mode else [],
         "settings": _settings_payload(hass, m),

@@ -1,7 +1,7 @@
 {
   "domain": "climate_control",
   "name": "Climate Control",
-  "version": "2.2.1",
+  "version": "3.0.0-dev1",
   "config_flow": true,
   "documentation": "https://github.com/gstucker-home/climate-control",
   "codeowners": [
@@ -12,6 +12,9 @@
     "http",
     "frontend",
     "panel_custom"
+  ],
+  "after_dependencies": [
+    "energy_advisor"
   ],
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/gstucker-home/climate-control/issues"

@@ -7,6 +7,7 @@ from homeassistant.helpers import selector as sel
 from homeassistant.util import slugify
 
 from .const import *
+from . import energy
 from .cost import parse_cop_table
 from .helpers import thermostats
 
@@ -33,9 +34,9 @@ class ClimateControlFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_energy(self, user_input=None):
         if user_input is not None:
-            self._opts = _merge(self._opts, user_input, PRICE_KEYS)
-            return await self.async_step_battery()
-        return self.async_show_form(step_id="energy", data_schema=_prices_schema({**DEFAULTS, **self._opts}))
+            self._opts = _merge(self._opts, user_input, _price_keys(self.hass))
+            return await (self.async_step_ac() if energy.advisor_installed(self.hass) else self.async_step_battery())
+        return self.async_show_form(step_id="energy", data_schema=_prices_schema({**DEFAULTS, **self._opts}, energy.advisor_installed(self.hass)))
 
     async def async_step_battery(self, user_input=None):
         if user_input is not None:
@@ -91,6 +92,11 @@ def _clean(user_input):
 
 PRICE_KEYS = [CONF_GAS_PRICE, CONF_BOILER_EFF, CONF_RATE_DAY, CONF_RATE_NIGHT, CONF_NIGHT_START, CONF_NIGHT_END, CONF_RATE_PEAK, CONF_PEAK_START, CONF_PEAK_END]
 USAGE_KEYS = [CONF_GAS_METER, CONF_ELEC_METER]
+
+
+def _price_keys(hass):
+    """With Energy Advisor installed only the boiler efficiency is asked, so the typed tariff stays untouched as the fallback."""
+    return [CONF_BOILER_EFF] if energy.advisor_installed(hass) else PRICE_KEYS
 BATTERY_KEYS = [CONF_BATTERY, CONF_BATTERY_SOC, CONF_BATTERY_PSENSOR, CONF_BATTERY_MAX_KW, CONF_BATTERY_RT, CONF_BATTERY_RESERVE]
 AC_KEYS = [CONF_OUTSIDE, CONF_AC_UNITS, CONF_SWAP]
 
@@ -154,7 +160,9 @@ def _unit_name(hass, unit):
     return (st.attributes.get("friendly_name") if st else None) or unit
 
 
-def _prices_schema(o):
+def _prices_schema(o, advisor=False):
+    if advisor:  # Energy Advisor supplies the tariff and gas price; only the boiler is described here
+        return vol.Schema({vol.Required(CONF_BOILER_EFF, default=o[CONF_BOILER_EFF]): _num(30, 100, 1, "%")})
     return vol.Schema({
         vol.Required(CONF_GAS_PRICE, default=o[CONF_GAS_PRICE]): _num(0, 100, 0.01, "p/kWh"),
         vol.Required(CONF_BOILER_EFF, default=o[CONF_BOILER_EFF]): _num(30, 100, 1, "%"),
@@ -198,7 +206,7 @@ class OptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
         menu = ["thermostats", "settings", "manual", "usage"]
         if self.config_entry.options.get(CONF_MODE) == MODE_COMBI_AC:
-            menu += ["energy", "battery", "ac", "ac_unit"]
+            menu += ["energy", "ac", "ac_unit"] if energy.advisor_installed(self.hass) else ["energy", "battery", "ac", "ac_unit"]
         return self.async_show_menu(step_id="init", menu_options=menu)
 
     async def async_step_settings(self, user_input=None):
@@ -224,8 +232,8 @@ class OptionsFlow(config_entries.OptionsFlow):
     async def async_step_energy(self, user_input=None):
         base = self._base()
         if user_input is not None:
-            return await self._finish(base, user_input, PRICE_KEYS, self.async_step_battery)
-        return self.async_show_form(step_id="energy", data_schema=_prices_schema({**DEFAULTS, **base}))
+            return await self._finish(base, user_input, _price_keys(self.hass), self.async_step_ac if energy.advisor_installed(self.hass) else self.async_step_battery)
+        return self.async_show_form(step_id="energy", data_schema=_prices_schema({**DEFAULTS, **base}, energy.advisor_installed(self.hass)))
 
     async def async_step_battery(self, user_input=None):
         base = self._base()

@@ -577,7 +577,7 @@ class ClimateControlPanel extends HTMLElement {
 
   /* ---------- Settings ---------- */
   _settings(v) {
-    const d = this._data, c = d.settings || {}, ac = d.ac_mode;
+    const d = this._data, c = d.settings || {}, ac = d.ac_mode, adv = d.energy_source === "advisor";
     const sec = (id, title, note, fields) => this._secHtml(id, title, note, fields, c);
     v.innerHTML = `<div class="card"><h2>All settings live on this page</h2><div class="sub">Change a value, then press that section's Save. Saving reloads Climate Control for a few seconds. Rooms are Home Assistant areas, so to move a thermostat to another room change its area in Home Assistant.</div></div>
       ${sec("boiler", "Boiler", "How the boiler is called. A room calls it when its thermostat says it is heating.", [
@@ -597,10 +597,11 @@ class ClimateControlPanel extends HTMLElement {
         { k: "boost_delta", t: "num", lo: 0.5, hi: 6, st: 0.5, u: "°C", l: "Boost adds", tip: "How many degrees the Boost buttons add to a room's temperature." },
       ])}
       ${this._thermostatsHtml(c)}
-      ${sec("usage", "Gas and electricity meters", "Optional. Yesterday's totals in kWh, used to show real use and savings.", [
+      ${adv ? "" : sec("usage", "Gas and electricity meters", "Optional. Yesterday's totals in kWh, used to show real use and savings.", [
         { k: "gas_meter_sensor", t: "ent", dom: ["sensor"], dc: "energy", opt: 1, l: "Gas meter sensor", tip: "Yesterday's gas use in kWh." },
         { k: "electricity_meter_sensor", t: "ent", dom: ["sensor"], dc: "energy", opt: 1, l: "Electricity meter sensor", tip: "Yesterday's electricity use in kWh." },
       ])}
+      ${ac ? this._sourceHtml() : ""}
       ${ac ? this._energyHtml() : ""}
       ${ac ? sec("ac", "Air conditioning", "", [
         { k: "ac_units", t: "multi", dom: ["climate"], l: "Air conditioners", tip: "Tick every climate entity that is an air conditioner. They are never treated as radiator thermostats." },
@@ -608,7 +609,7 @@ class ClimateControlPanel extends HTMLElement {
         { k: "swap_minutes", t: "num", lo: 0, hi: 120, st: 1, u: "min", l: "Minimum time between switching gas and air conditioner", tip: "Stops a room flipping back and forth." },
       ]) : ""}
       ${ac ? this._acUnitsHtml(c) : ""}
-      ${ac ? sec("battery", "Home battery", "", [
+      ${ac && !adv ? sec("battery", "Home battery", "", [
         { k: "battery_enabled", t: "bool", l: "I have a home battery", tip: "When on, the cost of electricity allows for the battery." },
         { k: "battery_soc", t: "ent", dom: ["sensor"], dc: "battery", opt: 1, l: "Battery charge sensor", tip: "Battery charge in %." },
         { k: "battery_power_sensor", t: "ent", dom: ["sensor"], dc: "power", opt: 1, l: "Battery power sensor", tip: "Live battery power in watts, positive when discharging." },
@@ -700,12 +701,19 @@ class ClimateControlPanel extends HTMLElement {
       <div style="margin-top:12px"><button class="bt on" data-act="usave" data-i="${i}">Save</button></div></div>`).join("");
   }
 
+  _sourceHtml() {
+    const d = this._data;
+    if (d.energy_source === "advisor") return `<div class="card"><h2>Energy source</h2><div class="sub">Electricity price, gas price, solar and the battery come from Energy Advisor, live. Climate Control only reads them. The tariff and battery settings typed here earlier are kept as a fallback in case Energy Advisor stops answering.</div></div>`;
+    if (d.advisor_fallback) return `<div class="card"><h2>Energy source</h2><div class="sub">Energy Advisor is installed but not answering right now, so the prices and battery settings typed on this page are being used. Check that its sensors are available.</div></div>`;
+    return `<div class="card"><h2>Energy source</h2><div class="sub">Optional: Energy Advisor (gstucker-home/energy-advisor, installed through HACS) can supply the tariff, gas price, solar and battery to Climate Control and to other devices. Without it, the prices and battery settings below are used.</div></div>`;
+  }
+
   _energyHtml() {
     const e = this._data.energy;
     if (!e) return "";
     if (this._editEnergy) return this._energyForm();
     const p = (x) => (x === null || x === undefined ? "N/A" : x.toFixed(2) + " p/kWh");
-    const band = { day: "day rate", night: "night rate", peak: "peak rate", battery: "from the battery", mixed: "part battery, part grid (battery at its output limit)" }[e.band] || e.band;
+    const band = { day: "day rate", night: "night rate", peak: "peak rate", battery: "from the battery", solar: "from solar", mixed: "part battery, part grid (battery at its output limit)" }[e.band] || e.band;
     return `<div class="card"><div class="hdr"><h2>Heating costs right now</h2><button class="bt" data-act="eedit">Edit prices</button></div>
       <div class="sub" style="margin-bottom:6px">Cost of each kWh of heat in the room. Gas is the gas price divided by the boiler efficiency. The air conditioner is the electricity price divided by its COP (kWh of heat per kWh of electricity) at the current outside temperature.</div>
       <div class="row"><span>Electricity price<div class="sub">${esc(band)}</div></span><span>${p(e.electric_price)}</span></div>
@@ -723,16 +731,20 @@ class ClimateControlPanel extends HTMLElement {
     const n = (k, label, unit, step) => `<div class="row">${lab(k, label)}<span><input data-f="${k}" type="number" step="${step}" value="${esc(String(c[k] ?? ""))}" style="width:90px" title="${tip(k)}"> ${unit}</span></div>`;
     const tm = (k, label) => `<div class="row">${lab(k, label)}<span><input data-f="${k}" type="time" value="${esc(String(c[k] || "").slice(0, 5))}" title="${tip(k)}"></span></div>`;
     const h3 = (x) => `<div style="margin:14px 0 4px;font-weight:600;border-top:1px solid var(--divider-color);padding-top:10px">${x}</div>`;
-    return `<div class="card"><h2>Edit prices and settings</h2>
-      <div class="sub" style="margin-bottom:6px">Hover over a setting (or its ⓘ) for what it means. Saving reloads Climate Control for a few seconds.</div>
-      ${h3("Electricity and gas prices")}<div class="sub">Pence per kWh, from your tariffs.</div>
+    const adv = this._data.energy_source === "advisor";
+    const priceRows = adv
+      ? `${h3("Boiler")}${n("boiler_efficiency", "Boiler efficiency", "%", 1)}<div class="sub" style="margin-top:6px">Electricity and gas prices and the battery come from Energy Advisor, so they are not edited here.</div>`
+      : `${h3("Electricity and gas prices")}<div class="sub">Pence per kWh, from your tariffs.</div>
       ${n("gas_price", "Gas price", "p/kWh", 0.01)}${n("boiler_efficiency", "Boiler efficiency", "%", 1)}${n("rate_day", "Electricity day rate", "p/kWh", 0.01)}${n("rate_night", "Electricity night rate", "p/kWh", 0.01)}
       ${tm("night_start", "Night rate starts")}${tm("night_end", "Night rate ends")}
       ${n("rate_peak", "Electricity peak rate (0 = none)", "p/kWh", 0.01)}${tm("peak_start", "Peak rate starts")}${tm("peak_end", "Peak rate ends")}
       ${h3("Home battery")}
       <div class="row">${lab("battery_enabled", "I have a home battery")}<span><input data-f="battery_enabled" type="checkbox" title="${tip("battery_enabled")}" ${c.battery_enabled ? "checked" : ""}></span></div>
       ${n("battery_max_kw", "Battery maximum output (0 = no limit)", "kW", 0.1)}${n("battery_roundtrip", "Battery round-trip efficiency", "%", 1)}${n("battery_reserve", "Battery reserve", "%", 1)}
-      <div class="sub" style="margin-top:6px" title="${tip("battery_soc")}">The battery charge and battery power sensors are set under Configure, Home battery.</div>
+      <div class="sub" style="margin-top:6px" title="${tip("battery_soc")}">The battery charge and battery power sensors are set under Configure, Home battery.</div>`;
+    return `<div class="card"><h2>Edit prices and settings</h2>
+      <div class="sub" style="margin-bottom:6px">Hover over a setting (or its ⓘ) for what it means. Saving reloads Climate Control for a few seconds.</div>
+      ${priceRows}
       ${h3("Air conditioning")}
       ${n("swap_minutes", "Minimum time between switching gas and air conditioner", "min", 1)}
       <div class="sub" style="margin-top:8px">Each air conditioner's heating COP (efficiency) table and typical draw are set under Configure, Air conditioner details.</div>

@@ -41,11 +41,11 @@ def main(argv):
     old = version(dest)
     if old is not None:
         stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-        backup = os.path.join(cfg, "custom_components", f"climate_control.backup-{stamp}")
+        backup = os.path.join(cfg, f"climate_control_backup_{stamp}")  # outside custom_components: Home Assistant imports every folder in there
         shutil.copytree(dest, backup, ignore=shutil.ignore_patterns(*SKIP))
         shutil.rmtree(dest)
         print(f"Existing version {old} backed up to {backup}")
-        print("Delete that backup folder once the new version is working (Home Assistant ignores it, but it is clutter).")
+        print("Delete that backup folder once the new version is working. It sits next to configuration.yaml, not inside custom_components, because Home Assistant tries to load every folder in there.")
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     shutil.copytree(src, dest, ignore=shutil.ignore_patterns(*SKIP))
     new = version(dest)
