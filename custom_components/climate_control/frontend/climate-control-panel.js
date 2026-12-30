@@ -36,14 +36,14 @@ const CSS = `
 .tab{font:inherit;background:none;border:none;color:var(--secondary-text-color);padding:8px 12px;cursor:pointer;border-bottom:2px solid transparent}
 .tab.on{color:var(--primary-color);border-bottom-color:var(--primary-color)}
 .wrap{padding:12px;max-width:1500px;margin:0 auto}
-.topgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start;max-width:760px;margin:0 auto 12px}.topgrid .card{margin-bottom:0}@media(max-width:560px){.topgrid{grid-template-columns:1fr}}
+.topgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start;margin:0 0 12px}.topgrid .card{margin-bottom:0}@media(max-width:560px){.topgrid{grid-template-columns:1fr}}
 .card{background:var(--card-background-color);border-radius:12px;padding:12px 16px;margin-bottom:12px;box-shadow:var(--ha-card-box-shadow,none);border:1px solid var(--divider-color)}
 .card h2{margin:0 0 8px;font-size:16px;font-weight:500}
 .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--divider-color)}
 .row:last-child{border-bottom:none}
 .sub{font-size:12px;color:var(--secondary-text-color)}
 .banner{background:var(--warning-color,#ffa600);color:#000;border-radius:12px;padding:10px 16px;margin-bottom:12px}
-[hidden]{display:none!important}.rooms{display:flex;flex-wrap:wrap;justify-content:center;gap:12px}.rooms>*{box-sizing:border-box;flex:0 1 230px;min-width:0}
+[hidden]{display:none!important}.ctlwrap{margin:0 auto;max-width:100%}.rooms{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;box-sizing:border-box;border:1px solid var(--divider-color);border-radius:14px;padding:12px;margin-bottom:12px}.rooms>*{box-sizing:border-box;flex:0 0 230px;min-width:0;margin-bottom:0}
 .room{position:relative}.room .ctl{padding:0}
 .modal{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center}.mbox{background:var(--card-background-color,#1c1c1c);border-radius:12px;padding:14px;width:min(420px,92vw);max-height:90vh;overflow:auto}.dialwrap{position:relative}.dialov{position:absolute;inset:0;z-index:3;cursor:pointer}.lockov{display:none;position:absolute;inset:0;z-index:4;cursor:not-allowed;background:rgba(0,0,0,.0)}
 .locked .lockov{display:block}.locked .ctl{opacity:.5;filter:grayscale(.5)}
@@ -164,12 +164,20 @@ class ClimateControlPanel extends HTMLElement {
   _control(v) {
     v.innerHTML = "";
     const d = this._data;
+    const wrap = document.createElement("div"); wrap.className = "ctlwrap"; v.appendChild(wrap);
     const top = document.createElement("div");
-    v.appendChild(top);
+    wrap.appendChild(top);
     const grids = {};
-    this._floorGroups(d.rooms).forEach((g) => {
-      if (g.title) { const hd = document.createElement("h2"); hd.className = "fl"; hd.textContent = g.title; v.appendChild(hd); }
-      const gr = document.createElement("div"); gr.className = "rooms"; v.appendChild(gr);
+    const groups = this._floorGroups(d.rooms), widest = Math.max(1, ...groups.map((g) => g.rooms.length));
+    const fit = () => {  // the whole block is as wide as the most rooms that fit across, so the top cards and level headings line up with the room cards
+      const W = v.clientWidth || 777, cols = Math.max(1, Math.min(widest, Math.floor((W - 26 + 12) / 242)));
+      wrap.style.width = (cols * 230 + (cols - 1) * 12 + 26) + "px";
+    };
+    if (this._ctlRO) this._ctlRO.disconnect();
+    this._ctlRO = new ResizeObserver(fit); this._ctlRO.observe(v); fit();
+    groups.forEach((g) => {
+      if (g.title) { const hd = document.createElement("h2"); hd.className = "fl"; hd.textContent = g.title; wrap.appendChild(hd); }
+      const gr = document.createElement("div"); gr.className = "rooms"; wrap.appendChild(gr);
       g.rooms.forEach((r) => { grids[r.key] = gr; });
     });
     const rooms = d.rooms.map((r) => {
