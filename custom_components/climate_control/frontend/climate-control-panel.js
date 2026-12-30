@@ -36,6 +36,7 @@ const CSS = `
 .tab{font:inherit;background:none;border:none;color:var(--secondary-text-color);padding:8px 12px;cursor:pointer;border-bottom:2px solid transparent}
 .tab.on{color:var(--primary-color);border-bottom-color:var(--primary-color)}
 .wrap{padding:12px;max-width:1500px;margin:0 auto}
+.topgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}.topgrid .card{margin-bottom:0}@media(max-width:560px){.topgrid{grid-template-columns:1fr}}
 .card{background:var(--card-background-color);border-radius:12px;padding:12px 16px;margin-bottom:12px;box-shadow:var(--ha-card-box-shadow,none);border:1px solid var(--divider-color)}
 .card h2{margin:0 0 8px;font-size:16px;font-weight:500}
 .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--divider-color)}
@@ -243,9 +244,9 @@ class ClimateControlPanel extends HTMLElement {
         top.innerHTML = (np ? `<div class="card" style="border-color:var(--primary-color)"><div class="row"><span>${np} thermostat${np > 1 ? "s are" : " is"} in no area, so not controlled</span><button class="bt on" data-act="tab" data-t="settings">Choose areas</button></div></div>` : "") +
           (away ? `<div class="banner">✈ <b>Away mode is on.</b> ${cool ? "The air conditioners are off and the radiator valves are held at the frost temperature" : `Thermostats are held at the frost temperature (${d.frost} °C) and the boiler only runs for frost protection`}. Controls are locked until Away mode is switched off.</div>` : "") +
           (boilerBad && boiler === "on" && !cool ? `<div class="banner">${DOT.r} <b>The boiler is being called for heat but its switch is unavailable.</b> Home Assistant cannot reach it, so it cannot be switched on. The call is still recorded, and the switch will follow as soon as it is back.</div>` : "") +
-          `<div class="card"><h2>House</h2>${modeBtns}${awayRow}</div>` +
+          `<div class="topgrid"><div class="card"><h2>House</h2>${modeBtns}${awayRow}</div>` +
           (cool ? `<div class="card"><h2>Cooling</h2>${acRow("cooling")}<div class="sub" style="margin-top:6px">The air conditioners follow each room's cooling schedule. Rooms without an air conditioner are hidden while cooling.</div></div>`
-            : `<div class="card"><h2>Heating</h2><div class="row"><span>Boiler heating call<div class="sub">${calling.length ? "Calling for heat: " + calling.map(esc).join(", ") : boiler === "on" ? "No room is calling now. The boiler is finishing its minimum on-time or off delay." : "No room is calling for heat."}</div></span><span>${boiler === "on" ? (calling.length ? DOT.g + " Running" : DOT.o + " Run-down") : DOT.b + " Idle"}${boilerBad ? "<br>" + DOT.r + " switch unavailable" : ""}</span></div>${d.ac_mode ? acRow("heating") : ""}</div>`);
+            : `<div class="card"><h2>Heating</h2><div class="row"><span>Boiler heating call<div class="sub">${calling.length ? "Calling for heat: " + calling.map(esc).join(", ") : boiler === "on" ? "No room is calling now. The boiler is finishing its minimum on-time or off delay." : "No room is calling for heat."}</div></span><span>${boiler === "on" ? (calling.length ? DOT.g + " Running" : DOT.o + " Run-down") : DOT.b + " Idle"}${boilerBad ? "<br>" + DOT.r + " switch unavailable" : ""}</span></div>${d.ac_mode ? acRow("heating") : ""}</div>`) + `</div>`;
         top.querySelectorAll("button[data-md]").forEach((btn) => btn.onclick = async () => {
           const toCool = btn.dataset.md === "cool";
           if (toCool === cool) return;
