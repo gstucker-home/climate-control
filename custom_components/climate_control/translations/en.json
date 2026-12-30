@@ -251,13 +251,13 @@
       },
       "manual": {
         "title": "Manual changes and boost",
-        "description": "What happens when you change a room's temperature by hand, or press Boost, while Climate Control is running that room's schedule. The change is held for a time, then the schedule resumes.",
+        "description": "What happens when you change a room's temperature by hand, or press Boost. The change is held for a time, then the room goes back to its schedule: Climate Control's own, or the thermostat's (for a Wiser the override is cancelled).",
         "data": {
-          "hold_minutes": "Keep a manual change for (minutes)",
+          "hold_minutes": "Manual override hold time (minutes)",
           "boost_delta": "Boost adds (°C)"
         },
         "data_description": {
-          "hold_minutes": "How long a temperature you set by hand is kept, in minutes. It ends sooner if the next schedule step starts first. 0 means the schedule takes over again at once.",
+          "hold_minutes": "How long a temperature you set by hand is kept, in minutes (default 30). The hold ends when this time is up, or when the room's next schedule step starts, whichever comes first. For a thermostat that keeps its own schedule, a Wiser override is cancelled when the time is up, and any other make is put back to the temperature it had, if the change was made in Home Assistant. 0 means the schedule takes over again at once (a thermostat's own override is not timed).",
           "boost_delta": "How many degrees the Boost buttons (30 min, 1 h, 2 h, 3 h) on every room card add to the room's temperature. Works on any make of thermostat. For a room Climate Control does not schedule, the old target is put back afterwards."
         }
       },

@@ -41,7 +41,7 @@ CONF_BATTERY_RESERVE = "battery_reserve"  # percent
 CONF_HOLD_MINUTES = "hold_minutes"    # how long a manual temperature change is kept (0 = the schedule wins at once)
 CONF_BOOST_DELTA = "boost_delta"      # degrees added by the Boost button
 CONF_BOOST_MINUTES = "boost_minutes"  # how long a boost lasts
-HOLD_MINUTES, BOOST_DELTA, BOOST_MINUTES = 60, 2.0, 60
+HOLD_MINUTES, BOOST_DELTA, BOOST_MINUTES = 30, 2.0, 60
 SOURCES = {"auto": "Automatic", "ac": "Air conditioner", "gas": "Gas"}
 CONF_GAS_METER = "gas_meter_sensor"          # yesterday's gas use in kWh (from your energy supplier's integration or a smart meter)
 CONF_ELEC_METER = "electricity_meter_sensor"  # yesterday's electricity use in kWh

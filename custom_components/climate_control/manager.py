@@ -41,6 +41,7 @@ class Manager:
         self._ctx = Context()  # every command Climate Control sends carries this, so its own changes are not mistaken for manual ones
         self._last_cmd: dict = {}
         self._manual: dict = {}
+        self._own: dict = {}  # timers that end a manual change on a thermostat running its own programme
         self._choices: dict = {}  # per air conditioner: (current choice, when it last changed)
 
     # ---- configuration -------------------------------------------------
@@ -194,11 +195,12 @@ class Manager:
         return h["temp"] if h and self.cooling_mode else self.scheduled_cool(key)
 
     def _hold_until(self, key: str, minutes: float):
+        """A hold ends at the hold time or at the next schedule step, whichever comes first."""
         now = dt_util.now()
         steps = self.cool_steps(key) if self.cooling_mode else self.room_state(key)["steps"]
         end, nxt = now + timedelta(minutes=minutes), next_change(steps, now)
         if nxt is not None and nxt < end:
-            end = nxt  # whichever comes first: the time limit or the next schedule step
+            end = nxt  # the next schedule step arrives before the time is up: the schedule takes over then
         return dt_util.as_utc(end)
 
     async def set_hold(self, key: str, temp: float, minutes: float | None = None) -> None:
@@ -377,6 +379,8 @@ class Manager:
             c()
         for c in self._manual.values():
             c()
+        for o in self._own.values():
+            o["cancel"]()
         if self._boiler_task:
             self._boiler_task.cancel()
         await self._store.async_save(self.data)  # a reload right after an edit must not lose the pending save
@@ -827,7 +831,10 @@ class Manager:
         if float(self.opts.get(CONF_HOLD_MINUTES, HOLD_MINUTES)) <= 0 or time.monotonic() - self._last_cmd.get(entity, -999) < 2:
             return
         key = next((k for k, r in self.rooms.items() if entity in r["climates"] or entity == r["ac"]), None)
-        if key is None or not (self.room_state(key)["enabled"] and self.room_state(key)["ha"]):
+        if key is None or not self.room_state(key)["enabled"]:
+            return
+        if not self.room_state(key)["ha"]:
+            self._maybe_own(key, entity, event, new, old)  # the thermostat runs its own programme: time-limit its override
             return
         method, is_ac = self.room_method(key), entity == self.rooms[key]["ac"]
         if is_ac:
@@ -845,6 +852,33 @@ class Manager:
             self._manual.pop(key)()
         # wait a moment so several quick presses on a + button become one hold, using the final value
         self._manual[key] = async_call_later(self.hass, 3, partial(self._manual_due, key, entity))
+
+    def _maybe_own(self, key: str, entity: str, event, new, old) -> None:
+        """A manual change on a thermostat that keeps its own programme: after the hold time, put it back on that programme."""
+        if entity == self.rooms[key]["ac"] or self.cooling_mode:
+            return
+        minutes = float(self.opts.get(CONF_HOLD_MINUTES, HOLD_MINUTES))
+        prev = old.attributes.get("temperature")
+        pending = self._own.pop(key, None)
+        if pending:
+            pending["cancel"]()
+            prev = pending["prev"]  # keep the temperature from before the first press
+        by_user = bool(event.context.user_id) or bool(pending and pending["by_user"])
+        self._own[key] = {
+            "prev": prev, "by_user": by_user, "until": dt_util.utcnow() + timedelta(minutes=minutes),
+            "cancel": async_call_later(self.hass, minutes * 60, partial(self._own_due, key, entity, prev, by_user, new.attributes.get("temperature"))),
+        }
+
+    async def _own_due(self, key: str, entity: str, prev, by_user: bool, temp, _now) -> None:
+        self._own.pop(key, None)
+        if self.data["away"] or self.cooling_mode or not self.room_state(key)["enabled"] or self.room_state(key)["ha"]:
+            return
+        if await self._cancel_native(entity):
+            return  # a Wiser-type thermostat: its own override is cleared and its own schedule resumes
+        st = self._usable(entity)
+        # any other make: only a change made through Home Assistant is put back, and only if nobody has changed it since
+        if by_user and st is not None and isinstance(prev, (int, float)) and st.attributes.get("temperature") == temp:
+            await self._climate("set_temperature", entity, temperature=prev)
 
     async def _manual_due(self, key: str, entity: str, _now) -> None:
         self._manual.pop(key, None)

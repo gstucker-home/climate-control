@@ -83,13 +83,14 @@ class ClimateControlPanel extends HTMLElement {
   }
   set hass(h) {
     this._hass = h;
-    if (!this._started) { this._started = true; this._load(); setInterval(() => { if (!this._edit.dirty) this._load(); }, 60000); }
+    if (!this._started) { this._started = true; this._load(); setInterval(() => { if (!this._edit.dirty && !this._sdirty) this._load(); }, 60000); }
     const n = Date.now();
     if (this._ctl) this._ctl.hass(h);
     if (n - this._last < 1500) return;
     this._last = n;
     const a = this.shadowRoot.activeElement;
     if (a && (a.tagName === "INPUT" || a.tagName === "SELECT")) return;
+    if (this.tab === "settings" && this._sdirty) return;
     if (this.tab !== "control") this._view();
     else this._ctl && this._ctl.update();
   }
@@ -271,8 +272,8 @@ class ClimateControlPanel extends HTMLElement {
           const tstat = x.r.climates.map((c) => this._st(c)).filter(Boolean).map((st) => st.attributes);
           const tb = tstat.find((a) => /^boost/i.test(a.preset_mode || "") || a.is_boosted), tov = tstat.find((a) => /^override/i.test(a.preset_mode || "") || a.is_override);
           const tbMin = tb ? (Number.isFinite(Number(tb.boost_time_remaining)) ? Number(tb.boost_time_remaining) : Number((/(\d+)\s*m/.exec(tb.preset_mode || "") || [])[1])) : NaN;
-          const hold = held ? `<b>${mins} min left</b> (held at ${hs.attributes.temperature} °C)` : tb ? (Number.isFinite(tbMin) ? `<b>${tbMin} min left</b> (thermostat boost)` : "<b>thermostat boost</b>") : tov ? "<b>thermostat override</b> (until the next schedule change)" : "None";
-          const heldLine = en && !away ? `<span class="sub" title="A manual hold, boost or advance set from here or on the thermostat. It lasts for the time shown, then the schedule takes over again. Use Preset, Cancel overrides to end it early.">Override:</span> ${hold}` : "";
+          const hold = held ? `<b>${mins} min left</b> (held at ${hs.attributes.temperature} °C)` : tb ? (Number.isFinite(tbMin) ? `<b>${tbMin} min left</b> (thermostat boost)` : "<b>thermostat boost</b>") : tov ? (x.r.own_until ? `<b>${Math.max(0, Math.ceil((new Date(x.r.own_until) - Date.now()) / 60000))} min left</b> (thermostat override: ends when the time is up, or at its next schedule change if that comes first)` : "<b>thermostat override</b> (no timer: it was set before the hold time started, use Cancel overrides)") : "None";
+          const heldLine = en && !away ? `<span class="sub" title="A manual hold, boost or advance set from here or on the thermostat. It lasts for the time shown, or until the next schedule step if that comes first, then the schedule takes over again. Use Preset, Cancel overrides to end it early.">Override:</span> ${hold}` : "";
           const presetLine = `<span class="sub" title="Same choices as the Wiser presets, for any make of thermostat. Boost adds ${d.boost_delta} °C (set under Configure, Manual changes and boost) for the time chosen, then goes back. Advance schedule jumps to the next step now. Cancel overrides returns to the schedule.">Preset:</span> <select class="presel" style="${sty}">${presets.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select>`;
           const ss = x.r.source_entity ? this._st(x.r.source_entity) : null;
           const srcLine = ss && !coolOn ? `<span class="sub" title="Automatic uses whichever of gas or the air conditioner is cheaper. Choose Air conditioner or Gas to force this room, even if it costs more.">Heating source:</span> <select class="srcsel" style="background:var(--card-background-color,#1c1c1c);color:inherit;border:1px solid var(--divider-color,#444);border-radius:6px;padding:4px 6px">${["Automatic", "Air conditioner", "Gas"].map((o) => `<option ${ss.state === o ? "selected" : ""}>${o}</option>`).join("")}</select>` : "";
@@ -576,18 +577,127 @@ class ClimateControlPanel extends HTMLElement {
 
   /* ---------- Settings ---------- */
   _settings(v) {
-    const d = this._data;
-    v.innerHTML = `<div class="card"><h2>Boiler settings</h2>
-      <div class="row"><span>Boiler switch</span><span>${esc(d.boiler)}</span></div>
-      <div class="row"><span>Frost protection temperature (Away mode)</span><span>${d.frost} °C</span></div>
-      <div class="row"><span>Minimum on-time<div class="sub">Once the boiler fires it stays on at least this long.</div></span><span>${d.min_on} min</span></div>
-      <div class="row"><span>Minimum off-time<div class="sub">After switching off it will not restart until this long has passed.</div></span><span>${d.min_off} min</span></div>
-      <div class="row"><span>Off delay<div class="sub">How long demand must be absent before the boiler starts to switch off.</div></span><span>${d.off_delay} min</span></div>
-      <div style="margin-top:12px"><button class="bt on" data-act="nav" data-p="/config/integrations/integration/climate_control">Change settings, add or remove rooms</button></div></div>
-      ${this._energyHtml()}
+    const d = this._data, c = d.settings || {}, ac = d.ac_mode;
+    const sec = (id, title, note, fields) => this._secHtml(id, title, note, fields, c);
+    v.innerHTML = `<div class="card"><h2>All settings live on this page</h2><div class="sub">Change a value, then press that section's Save. Saving reloads Climate Control for a few seconds. Rooms are Home Assistant areas, so to move a thermostat to another room change its area in Home Assistant.</div></div>
+      ${sec("boiler", "Boiler", "How the boiler is called. A room calls it when its thermostat says it is heating.", [
+        { k: "heating_mode", t: "mode", l: "Heating", tip: "Boiler only, or boiler plus air conditioners (the cheaper one heats each room)." },
+        { k: "boiler_switch", t: "ent", dom: ["switch"], l: "Boiler switch", tip: "The switch that fires the boiler." },
+        { k: "frost_temp", t: "num", lo: 0, hi: 15, st: 0.5, u: "°C", l: "Frost protection temperature (Away mode)", tip: "Rooms are held at this when Away mode is on." },
+        { k: "min_on_minutes", t: "num", lo: 0, hi: 30, st: 1, u: "min", l: "Minimum on-time", tip: "Once the boiler fires it stays on at least this long." },
+        { k: "min_off_minutes", t: "num", lo: 0, hi: 30, st: 1, u: "min", l: "Minimum off-time", tip: "After switching off it will not restart until this long has passed." },
+        { k: "off_delay_minutes", t: "num", lo: 0, hi: 30, st: 1, u: "min", l: "Off delay", tip: "How long demand must be absent before the boiler starts to switch off." },
+        { k: "heat_start_gap", t: "num", lo: 0, hi: 3, st: 0.1, u: "°C", l: "Start gap", tip: "How far below target a room must be before it calls the boiler. 0 means whenever its thermostat says heating." },
+        { k: "heat_stop_gap", t: "num", lo: 0, hi: 3, st: 0.1, u: "°C", l: "Stop gap", tip: "How far above target a room must get before it stops calling." },
+        { k: "flow_temp", t: "num", lo: 30, hi: 90, st: 1, u: "°C", l: "Boiler flow temperature", tip: "From the boiler dial. Used to estimate radiator heat output." },
+        { k: "flow_drop", t: "num", lo: 5, hi: 30, st: 1, u: "°C", l: "Flow to return drop", tip: "Typical drop between flow and return temperature." },
+      ])}
+      ${sec("manual", "Manual changes", "What happens when someone changes a temperature by hand, or presses Boost.", [
+        { k: "hold_minutes", t: "num", lo: 0, hi: 720, st: 5, u: "min", l: "Manual override hold time", tip: "A temperature set by hand is kept this long, then the room goes back to its schedule (a Wiser override is cancelled). The hold ends when this time is up, or when the room's next schedule step starts, whichever comes first. 0 = the schedule wins at once." },
+        { k: "boost_delta", t: "num", lo: 0.5, hi: 6, st: 0.5, u: "°C", l: "Boost adds", tip: "How many degrees the Boost buttons add to a room's temperature." },
+      ])}
+      ${this._thermostatsHtml(c)}
+      ${sec("usage", "Gas and electricity meters", "Optional. Yesterday's totals in kWh, used to show real use and savings.", [
+        { k: "gas_meter_sensor", t: "ent", dom: ["sensor"], dc: "energy", opt: 1, l: "Gas meter sensor", tip: "Yesterday's gas use in kWh." },
+        { k: "electricity_meter_sensor", t: "ent", dom: ["sensor"], dc: "energy", opt: 1, l: "Electricity meter sensor", tip: "Yesterday's electricity use in kWh." },
+      ])}
+      ${ac ? this._energyHtml() : ""}
+      ${ac ? sec("ac", "Air conditioning", "", [
+        { k: "ac_units", t: "multi", dom: ["climate"], l: "Air conditioners", tip: "Tick every climate entity that is an air conditioner. They are never treated as radiator thermostats." },
+        { k: "outside_sensor", t: "ent", dom: ["sensor", "weather"], opt: 1, l: "Outside temperature", tip: "A sensor or weather entity. Decides whether the air conditioner or gas is cheaper." },
+        { k: "swap_minutes", t: "num", lo: 0, hi: 120, st: 1, u: "min", l: "Minimum time between switching gas and air conditioner", tip: "Stops a room flipping back and forth." },
+      ]) : ""}
+      ${ac ? this._acUnitsHtml(c) : ""}
+      ${ac ? sec("battery", "Home battery", "", [
+        { k: "battery_enabled", t: "bool", l: "I have a home battery", tip: "When on, the cost of electricity allows for the battery." },
+        { k: "battery_soc", t: "ent", dom: ["sensor"], dc: "battery", opt: 1, l: "Battery charge sensor", tip: "Battery charge in %." },
+        { k: "battery_power_sensor", t: "ent", dom: ["sensor"], dc: "power", opt: 1, l: "Battery power sensor", tip: "Live battery power in watts, positive when discharging." },
+        { k: "battery_max_kw", t: "num", lo: 0, hi: 50, st: 0.1, u: "kW", l: "Battery maximum output (0 = no limit)", tip: "Above this the rest comes from the grid." },
+        { k: "battery_roundtrip", t: "num", lo: 50, hi: 100, st: 1, u: "%", l: "Round-trip efficiency", tip: "Energy out for each unit put in." },
+        { k: "battery_reserve", t: "num", lo: 0, hi: 100, st: 1, u: "%", l: "Reserve", tip: "Charge to keep back, as a percentage." },
+      ]) : ""}
       <div class="card"><div class="hdr"><h2>Thermostats without an area</h2><button class="bt" data-act="rescan">Rescan</button></div>${this._pendingHtml()}</div>
       ${this._orphanHtml()}
       <div class="card"><h2>Rooms</h2>${d.rooms.map((r) => `<div class="row"><span>${esc(r.name)}</span><span class="sub">${esc(r.climate)}</span></div>`).join("") || '<div class="sub">No rooms yet.</div>'}</div>`;
+  }
+
+  _ents(dom, dc) {
+    return Object.values(this._hass.states).filter((x) => dom.includes(x.entity_id.split(".")[0]) && (!dc || x.attributes.device_class === dc || x.entity_id.startsWith("weather.")))
+      .map((x) => [x.entity_id, x.attributes.friendly_name || x.entity_id]).sort((p, q) => p[1].localeCompare(q[1]));
+  }
+  _selectHtml(attrs, list, cur, opt, multi) {
+    const have = new Set(list.map((x) => x[0])), curs = multi ? (cur || []) : (cur ? [cur] : []);
+    const all = list.concat(curs.filter((x) => !have.has(x)).map((x) => [x, x]));
+    const sel = (id) => (multi ? curs.includes(id) : id === cur) ? " selected" : "";
+    return `<select ${attrs}${multi ? ` multiple size="${Math.min(6, Math.max(2, all.length))}"` : ""} style="max-width:260px">${opt && !multi ? `<option value="">None</option>` : ""}${all.map((x) => `<option value="${esc(x[0])}"${sel(x[0])}>${esc(x[1])} (${esc(x[0])})</option>`).join("")}</select>`;
+  }
+  _secHtml(id, title, note, fields, c) {
+    const row = (f) => {
+      const tip = esc(f.tip || ""), lab = `<span title="${tip}">${esc(f.l)} <span style="opacity:.55;cursor:help">ⓘ</span></span>`;
+      let inp;
+      if (f.t === "num") inp = `<input data-o="${f.k}" type="number" min="${f.lo}" max="${f.hi}" step="${f.st}" value="${esc(String(c[f.k] ?? ""))}" style="width:90px"> ${esc(f.u || "")}`;
+      else if (f.t === "bool") inp = `<input data-o="${f.k}" type="checkbox" ${c[f.k] ? "checked" : ""}>`;
+      else if (f.t === "mode") inp = `<select data-o="${f.k}"><option value="combi"${c[f.k] === "combi" ? " selected" : ""}>Boiler only</option><option value="combi_ac"${c[f.k] === "combi_ac" ? " selected" : ""}>Boiler and air conditioners</option></select>`;
+      else if (f.t === "multi") {
+        const list = this._ents(f.dom, f.dc), cur = c[f.k] || [];
+        inp = `<div data-o="${f.k}" data-multi="1" style="text-align:left;max-height:170px;overflow:auto">${list.map((x) => `<label style="display:block"><input type="checkbox" value="${esc(x[0])}" ${cur.includes(x[0]) ? "checked" : ""}> ${esc(x[1])}</label>`).join("")}</div>`;
+      }
+      else inp = this._selectHtml(`data-o="${f.k}"`, this._ents(f.dom, f.dc), c[f.k], f.opt, false);
+      return `<div class="row">${lab}<span>${inp}</span></div>`;
+    };
+    return `<div class="card" data-sec="${id}"><h2>${esc(title)}</h2>${note ? `<div class="sub" style="margin-bottom:6px">${esc(note)}</div>` : ""}${fields.map(row).join("")}
+      <div style="margin-top:12px"><button class="bt on" data-act="osave" data-sec="${id}">Save</button></div></div>`;
+  }
+  _areaOf(id) {
+    const e = (this._hass.entities || {})[id];
+    if (!e) return null;
+    return e.area_id || (e.device_id && (this._hass.devices || {})[e.device_id] ? this._hass.devices[e.device_id].area_id : null) || null;
+  }
+  _tempSelect(attrs, thermo, cur) {
+    const room = this._data.rooms.find((r) => r.climates.includes(thermo)), area = room ? room.area_id : null;
+    const dev = ((this._hass.entities || {})[thermo] || {}).device_id;
+    const opt = (id, name) => `<option value="${esc(id)}" title="${esc(id)}"${id === cur ? " selected" : ""}>${esc(name)}</option>`;
+    const mine = [], other = [];
+    this._ents(["sensor"], "temperature").forEach(([id, name]) => {
+      const reg = (this._hass.entities || {})[id] || {};
+      if (reg.platform === "climate_control" || /setpoint|target|outside/i.test(name + id)) return; // Climate Control's own sensors, setpoints and outdoor readings are not room thermometers
+      if (dev && reg.device_id === dev) return; // the thermostat's own sensor is its own reading anyway
+      (area && this._areaOf(id) === area ? mine : other).push([id, name]);
+    });
+    const inList = new Set(mine.concat(other).map((x) => x[0]));
+    const extra = cur && !inList.has(cur) ? [[cur, cur]] : [];
+    return `<select ${attrs} style="max-width:260px"><option value="">Thermostat's own</option>${mine.length ? `<optgroup label="In this room">${mine.map((x) => opt(x[0], x[1])).join("")}</optgroup>` : ""}${extra.length ? `<optgroup label="Current">${extra.map((x) => opt(x[0], x[1])).join("")}</optgroup>` : ""}<optgroup label="Other rooms">${other.map((x) => opt(x[0], x[1])).join("")}</optgroup></select>`;
+  }
+  _thermostatsHtml(c) {
+    const t = c.thermostats || [];
+    if (!t.length) return "";
+    const th = (x, tip) => `<th style="text-align:left;padding:6px 8px;font-weight:600" title="${esc(tip)}">${x}</th>`;
+    return `<div class="card"><h2>Radiator thermostats</h2><div class="sub" style="margin-bottom:8px">One row per radiator thermostat. Hover a heading for what it means.</div>
+      <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
+      <tr style="border-bottom:1px solid var(--divider-color)">${th("Thermostat", "The radiator thermostat, and the room (area) it is in.")}${th("Radiator output (W)", "Total output of the radiator at its standard rating. Used to estimate the heat it gives.")}${th("Room temperature sensor (optional)", "Pick a separate thermometer to use as this room's reading. \"Thermostat's own\" means the thermostat's own reading is used. Sensors in the room come first.")}${th("Counts towards boiler calls", "Tick: this thermostat can call the boiler and counts in the gas figures. Untick: it keeps working on its schedule but is left out of boiler calls, boiler time and gas figures.")}<th></th></tr>
+      ${t.map((x, i) => `<tr data-ti="${i}" style="border-bottom:1px solid var(--divider-color)"><td style="padding:8px"><b>${esc(x.name)}</b><div class="sub">${esc(x.entity)}</div></td>
+        <td style="padding:8px"><input data-t="radiator_watts" type="number" min="0" max="10000" step="50" value="${esc(String(x.radiator_watts ?? ""))}" style="width:80px"> W</td>
+        <td style="padding:8px">${this._tempSelect('data-t="temp_sensor"', x.entity, x.temp_sensor)}</td>
+        <td style="padding:8px;text-align:center"><input data-t="boiler_call" type="checkbox" ${x.boiler_call !== false ? "checked" : ""}></td>
+        <td style="padding:8px"><button class="bt on" data-act="tsave" data-i="${i}">Save</button></td></tr>`).join("")}</table></div></div>`;
+  }
+  _copRow(t, c) {
+    return `<tr data-cop-row><td style="padding:3px 6px"><input data-cop="t" type="number" step="1" value="${esc(String(t))}" style="width:70px"> °C</td><td style="padding:3px 6px"><input data-cop="c" type="number" step="0.01" min="0.5" value="${esc(String(c))}" style="width:70px"></td><td><button class="bt" data-act="copdel" title="Remove this row">✕</button></td></tr>`;
+  }
+  _acUnitsHtml(c) {
+    const u = c.ac_unit_cfg || [];
+    if (!u.length) return "";
+    const pw = this._ents(["sensor"], "power");
+    const rows = (txt) => String(txt || "").split(",").map((p) => p.split(":").map((q) => parseFloat(q))).filter((p) => p.length === 2 && !p.some(isNaN)).sort((x, y) => y[0] - x[0]);
+    return u.map((x, i) => `<div class="card" data-ui="${i}"><h2>Air conditioner: ${esc(x.name)}</h2><div class="sub" style="margin-bottom:8px">${esc(x.entity)}</div>
+      <div style="font-weight:600;margin:6px 0 2px">Heating efficiency (COP) by outside temperature</div>
+      <div class="sub">COP is kWh of heat produced per kWh of electricity. Between rows the value is interpolated; outside the table's range gas is used.</div>
+      <table style="margin:6px 0"><tr><th style="text-align:left;padding:3px 6px">Outside temperature</th><th style="text-align:left;padding:3px 6px">COP</th><th></th></tr>
+      <tbody data-cop-body>${rows(x.cop_table).map((r) => this._copRow(r[0], r[1])).join("")}</tbody></table>
+      <button class="bt" data-act="copadd">+ Add row</button>
+      <div class="row" style="margin-top:10px"><span title="Typical electrical draw while running, used when there is no power sensor.">Typical draw while running</span><span><input data-u="ac_draw_w" type="number" min="100" max="5000" step="50" value="${esc(String(x.ac_draw_w))}" style="width:90px"> W</span></div>
+      <div class="row"><span title="Optional sensor measuring this unit's real power, for example a Shelly energy meter channel.">Power sensor (optional)</span><span>${this._selectHtml('data-u="ac_power"', pw, x.ac_power, 1)}</span></div>
+      <div style="margin-top:12px"><button class="bt on" data-act="usave" data-i="${i}">Save</button></div></div>`).join("");
   }
 
   _energyHtml() {
@@ -698,10 +808,32 @@ class ClimateControlPanel extends HTMLElement {
       try { await this._hass.callWS(msg); this._editEnergy = false; this._view(); setTimeout(async () => { await this._load(); this._view(); }, 4500); }
       catch (err) { alert("Could not save: " + (err.message || err.code || err)); }
     }
+    else if (a === "copadd") { el.closest("[data-ui]").querySelector("[data-cop-body]").insertAdjacentHTML("beforeend", this._copRow("", "")); this._sdirty = true; }
+    else if (a === "copdel") { el.closest("[data-cop-row]").remove(); this._sdirty = true; }
+    else if (a === "osave" || a === "tsave" || a === "usave") {
+      const root = a === "osave" ? this.shadowRoot.querySelector(`[data-sec="${el.dataset.sec}"]`) : this.shadowRoot.querySelector(`[data-${a === "tsave" ? "ti" : "ui"}="${el.dataset.i}"]`);
+      const attr = a === "osave" ? "o" : a === "tsave" ? "t" : "u", vals = {};
+      root.querySelectorAll(`[data-${attr}]`).forEach((i) => {
+        const k = i.dataset[attr];
+        vals[k] = i.dataset.multi ? [...i.querySelectorAll("input:checked")].map((x) => x.value) : i.type === "checkbox" ? i.checked : i.multiple ? [...i.selectedOptions].map((x) => x.value) : i.type === "number" ? (i.value === "" ? null : parseFloat(i.value)) : i.value;
+      });
+      if (a === "usave") {
+        const rows = [...root.querySelectorAll("[data-cop-row]")].map((r) => [parseFloat(r.querySelector('[data-cop="t"]').value), parseFloat(r.querySelector('[data-cop="c"]').value)]);
+        if (!rows.length || rows.some((r) => r.some(isNaN))) { alert("Fill in every row of the COP table (outside temperature and COP), or remove empty rows."); return; }
+        vals.cop_table = rows.sort((x, y) => y[0] - x[0]).map((r) => `${r[0]}: ${r[1]}`).join(", ");
+      }
+      let msg;
+      if (a === "osave") { Object.keys(vals).forEach((k) => { if (vals[k] === null) delete vals[k]; }); msg = { type: "climate_control/set_options", options: vals }; }
+      else if (a === "tsave") msg = { type: "climate_control/set_thermostat", entity: this._data.settings.thermostats[+el.dataset.i].entity, radiator_watts: vals.radiator_watts || null, temp_sensor: vals.temp_sensor || null, boiler_call: !!vals.boiler_call };
+      else msg = { type: "climate_control/set_ac_unit", unit: this._data.settings.ac_unit_cfg[+el.dataset.i].entity, cop_table: vals.cop_table, ac_draw_w: vals.ac_draw_w, ac_power: vals.ac_power || null };
+      try { await this._hass.callWS(msg); this._sdirty = false; el.textContent = "Saved, reloading…"; setTimeout(async () => { await this._load(); this._view(); }, 4500); }
+      catch (err) { alert("Could not save: " + (err.message || err.code || err)); }
+    }
     else if (a === "nav") { history.pushState(null, "", el.dataset.p); window.dispatchEvent(new CustomEvent("location-changed")); }
   }
   _change(e) {
     const el = e.target, a = el.dataset.act, ed = this._edit;
+    if (el.closest && el.closest("[data-sec],[data-ti],[data-ui]")) { this._sdirty = true; return; }
     if (a === "num") { const n = parseFloat(el.value); if (!isNaN(n)) this._hass.callService("number", "set_value", { entity_id: el.dataset.e, value: n }); }
     else if (a === "sel") this._hass.callService("select", "select_option", { entity_id: el.dataset.e, option: el.value });
     else if (a === "stime" || a === "stemp" || a === "soff") {
