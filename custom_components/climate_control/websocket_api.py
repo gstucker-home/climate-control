@@ -48,7 +48,7 @@ def ws_get(hass, connection, msg):
         "away_entity": ent("switch", "away"),
         "demand_entity": ent("binary_sensor", "demand"),
         "frost": m.frost,
-        "boiler": m.boiler,
+        "boiler": m.boiler, "call_on": m.call_on,
         "min_on": m.opts.get("min_on_minutes"),
         "min_off": m.opts.get("min_off_minutes"),
         "off_delay": m.opts.get("off_delay_minutes"),

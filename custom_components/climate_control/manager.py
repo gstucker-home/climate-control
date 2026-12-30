@@ -32,6 +32,7 @@ class Manager:
         self._boiler_task: asyncio.Task | None = None
         self._guards: dict[str, callable] = {}
         self._boiler_want = None
+        self._call_on = False  # the boiler call: Climate Control's own decision (after the minimum on/off times and off delay), which the boiler switch then follows
         self._calling: set = set()  # thermostats currently counted as calling for heat (for the start and stop gap)
         self._unsubs: list = []
         self._ctx = Context()  # every command Climate Control sends carries this, so its own changes are not mistaken for manual ones
@@ -328,6 +329,12 @@ class Manager:
             self.data.update(saved)
         for key in self.rooms:
             self.room_state(key)
+        if "call_on" in self.data:
+            self._call_on = bool(self.data["call_on"])
+        else:  # first start of this version: begin from what the switch is doing
+            st = self.hass.states.get(self.boiler)
+            self._call_on = st is not None and st.state == "on"
+            self.data["call_on"], self.data["call_since"] = self._call_on, (st.last_changed if st is not None and self._call_on else dt_util.utcnow()).isoformat()
         climates = self.all_climates + [r["ac"] for r in self.rooms.values() if r["ac"]]  # air conditioners too, to notice manual changes
         if climates:
             self._unsubs.append(async_track_state_change_event(self.hass, climates, self._climate_changed))
@@ -526,10 +533,10 @@ class Manager:
         """Once a minute: boiler on-time, rooms calling for heat, and each air conditioner's electricity, cost and heat."""
         now = dt_util.now()
         day = self.data.setdefault("usage", {}).setdefault(now.date().isoformat(), {})
-        if (self.hass.states.get(self.boiler) or _Dummy).state == "on":
+        if self._call_on:
             day["boiler_min"] = day.get("boiler_min", 0) + 1
         rooms = day.setdefault("rooms", {})
-        boiler_running = (self.hass.states.get(self.boiler) or _Dummy).state == "on"
+        boiler_running = self._call_on
         flow, drop = float(self.opts.get(CONF_FLOW_TEMP, 74.0)), float(self.opts.get(CONF_FLOW_DROP, 20.0))
         for key, r in self.rooms.items():
             if boiler_running and r.get("rad_watts") and any(c in self._calling for c in r["climates"]):
@@ -572,13 +579,26 @@ class Manager:
 
     @callback
     def _boiler_changed(self, event) -> None:
-        """Log each boiler call: when it started and stopped, and what the rooms reported at those moments."""
+        """When the boiler switch comes back after being unavailable, put it where the boiler call is."""
         new, old = event.data.get("new_state"), event.data.get("old_state")
-        if new is None or old is None:
+        if new is None or new.state in BAD:
             return
+        if old is None or old.state in BAD:
+            self.hass.async_create_task(self._follow())
+
+    @property
+    def call_on(self) -> bool:
+        return self._call_on
+
+    async def _set_call(self, on: bool) -> None:
+        """Start or end a boiler call: record it (on-time, starts, the call log), then have the switch follow if it can be reached."""
+        if on == self._call_on:
+            return
+        self._call_on = on
         now = dt_util.utcnow()
+        self.data["call_on"], self.data["call_since"] = on, now.isoformat()
         calls = self.data.setdefault("calls", [])
-        if new.state == "on" and old.state == "off":
+        if on:
             day = self.data.setdefault("usage", {}).setdefault(dt_util.now().date().isoformat(), {})
             day["boiler_starts"] = day.get("boiler_starts", 0) + 1
             rooms = {}
@@ -587,14 +607,21 @@ class Manager:
                 rooms[key] = {"start_cur": cur, "start_tgt": tgt}
             calls.append({"start": now.isoformat(), "rooms": rooms})
             del calls[:-100]
-        elif new.state == "off" and old.state == "on" and calls and "end" not in calls[-1]:
+        elif calls and "end" not in calls[-1]:
             calls[-1]["end"] = now.isoformat()
             for key, r in calls[-1]["rooms"].items():
                 cur, tgt = self._room_temps(key)
                 r.update({"end_cur": cur, "end_tgt": tgt, "peak": cur})
-        else:
+        self._save()
+        await self._follow()
+
+    async def _follow(self) -> None:
+        """Make the boiler switch match the boiler call, when the switch can be reached."""
+        st = self.hass.states.get(self.boiler)
+        if st is None or st.state in BAD:
             return
-        self._store.async_delay_save(lambda: self.data, 2)
+        if (st.state == "on") != self._call_on:
+            await self.hass.services.async_call("switch", "turn_on" if self._call_on else "turn_off", {"entity_id": self.boiler})
 
     def _track_overrun(self) -> None:
         """For half an hour after a call ends, remember the highest temperature each room reached: the overrun above its target."""
@@ -866,7 +893,7 @@ class Manager:
 
     # ---- boiler --------------------------------------------------------
     def demand(self) -> bool:
-        boiler_on = (self.hass.states.get(self.boiler) or _Dummy).state == "on"
+        boiler_on = self._call_on
         start, stop = float(self.opts.get(CONF_HEAT_START_GAP, 0.5)), float(self.opts.get(CONF_HEAT_STOP_GAP, 0.0))
         result = False
         for c in self.all_climates:
@@ -912,32 +939,30 @@ class Manager:
         self._boiler_task = self.hass.async_create_background_task(self._boiler_run(), "climate_control_boiler")
 
     def _remaining(self, minutes_key: str) -> float:
-        st = self.hass.states.get(self.boiler)
-        if st is None:
-            return 0
-        age = (dt_util.utcnow() - st.last_changed).total_seconds()
+        """Seconds left of a minimum time, counted from when the boiler call last changed."""
+        since = dt_util.parse_datetime(self.data.get("call_since") or "")
+        age = (dt_util.utcnow() - since).total_seconds() if since else 1e9
         return max(0.0, float(self.opts.get(minutes_key, 0)) * 60 - age)
 
     async def _boiler_run(self) -> None:
         try:
-            st = self.hass.states.get(self.boiler)
-            if st is None or st.state in BAD:
-                return
             if self.demand():
-                if st.state != "off":
-                    return
-                await asyncio.sleep(self._remaining(CONF_MIN_OFF))
-                if self.demand():
-                    await self.hass.services.async_call("switch", "turn_on", {"entity_id": self.boiler})
+                if not self._call_on:
+                    await asyncio.sleep(self._remaining(CONF_MIN_OFF))
+                    if self.demand():
+                        await self._set_call(True)
+                else:
+                    await self._follow()
             else:
-                if st.state != "on":
-                    return
-                await asyncio.sleep(float(self.opts.get(CONF_OFF_DELAY, 0)) * 60)
-                if self.demand():
-                    return
-                await asyncio.sleep(self._remaining(CONF_MIN_ON))
-                if not self.demand():
-                    await self.hass.services.async_call("switch", "turn_off", {"entity_id": self.boiler})
+                if self._call_on:
+                    await asyncio.sleep(float(self.opts.get(CONF_OFF_DELAY, 0)) * 60)
+                    if self.demand():
+                        return
+                    await asyncio.sleep(self._remaining(CONF_MIN_ON))
+                    if not self.demand():
+                        await self._set_call(False)
+                else:
+                    await self._follow()
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001
