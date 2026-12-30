@@ -78,7 +78,7 @@ def _settings_schema(o):
         vol.Required(CONF_MIN_ON, default=o.get(CONF_MIN_ON, 3)): sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=30, step=1, unit_of_measurement="min")),
         vol.Required(CONF_MIN_OFF, default=o.get(CONF_MIN_OFF, 1)): sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=30, step=1, unit_of_measurement="min")),
         vol.Required(CONF_OFF_DELAY, default=o.get(CONF_OFF_DELAY, 1)): sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=30, step=1, unit_of_measurement="min")),
-        vol.Required(CONF_HEAT_START_GAP, default=o.get(CONF_HEAT_START_GAP, 0.5)): sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=3, step=0.1, unit_of_measurement="°C")),
+        vol.Required(CONF_HEAT_START_GAP, default=o.get(CONF_HEAT_START_GAP, 0.0)): sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=3, step=0.1, unit_of_measurement="°C")),
         vol.Required(CONF_HEAT_STOP_GAP, default=o.get(CONF_HEAT_STOP_GAP, 0.0)): sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=3, step=0.1, unit_of_measurement="°C")),
         vol.Required(CONF_FLOW_TEMP, default=o.get(CONF_FLOW_TEMP, 74.0)): sel.NumberSelector(sel.NumberSelectorConfig(min=30, max=90, step=1, unit_of_measurement="°C")),
         vol.Required(CONF_FLOW_DROP, default=o.get(CONF_FLOW_DROP, 20.0)): sel.NumberSelector(sel.NumberSelectorConfig(min=5, max=30, step=1, unit_of_measurement="°C")),

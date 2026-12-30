@@ -1016,7 +1016,7 @@ class Manager:
 
     def demand(self) -> bool:
         boiler_on = self._call_on
-        start, stop = float(self.opts.get(CONF_HEAT_START_GAP, 0.5)), float(self.opts.get(CONF_HEAT_STOP_GAP, 0.0))
+        start, stop = float(self.opts.get(CONF_HEAT_START_GAP, 0.0)), float(self.opts.get(CONF_HEAT_STOP_GAP, 0.0))
         result = False
         for c in self.boiler_climates:
             st = self._usable(c)
