@@ -41,6 +41,7 @@ class Manager:
         self._ctx = Context()  # every command Climate Control sends carries this, so its own changes are not mistaken for manual ones
         self._last_cmd: dict = {}
         self._manual: dict = {}
+        self._adopting: set = set()
         self._own: dict = {}  # timers that end a manual change on a thermostat running its own programme
         self._choices: dict = {}  # per air conditioner: (current choice, when it last changed)
 
@@ -368,6 +369,7 @@ class Manager:
         for ev in (ar.EVENT_AREA_REGISTRY_UPDATED, dr.EVENT_DEVICE_REGISTRY_UPDATED, er.EVENT_ENTITY_REGISTRY_UPDATED):
             self._unsubs.append(self.hass.bus.async_listen(ev, self._registry_changed))
         self._unsubs.append(async_call_later(self.hass, 30, lambda _n: self._pull_meters()))
+        self._unsubs.append(async_call_later(self.hass, 20, self._adopt_all))
         self._unsubs.append(async_call_later(self.hass, 5, self._startup_apply))
         self._unsubs.append(async_track_time_interval(self.hass, self._tick, timedelta(minutes=1)))
         self.evaluate_boiler()
@@ -813,6 +815,8 @@ class Manager:
         new, old = event.data.get("new_state"), event.data.get("old_state")
         if new is not None and old is not None:
             self._maybe_manual(entity, event, new, old)
+        if new is not None and entity in self.all_climates:
+            self._adopt(entity, new)
         if not self.data["away"] or new is None or old is None or entity not in self.all_climates:
             return  # the frost guard is for radiator thermostats; air conditioners are simply switched off in Away mode
         if new.attributes.get("temperature") == old.attributes.get("temperature"):
@@ -868,6 +872,58 @@ class Manager:
             "prev": prev, "by_user": by_user, "until": dt_util.utcnow() + timedelta(minutes=minutes),
             "cancel": async_call_later(self.hass, minutes * 60, partial(self._own_due, key, entity, prev, by_user, new.attributes.get("temperature"))),
         }
+
+    def _adopt(self, entity: str, st) -> None:
+        """A thermostat override with no timer (found at startup, or set on the thermostat): time it from when it really began."""
+        if st is None or not st.attributes.get("is_override") or self.data["away"] or self.cooling_mode:
+            return
+        key = next((k for k, r in self.rooms.items() if entity in r["climates"]), None)
+        if float(self.opts.get(CONF_HOLD_MINUTES, HOLD_MINUTES)) <= 0 or key is None or key in self._own or key in self._adopting:
+            return
+        rs = self.room_state(key)
+        if not rs["enabled"] or rs["ha"]:
+            return
+        self._adopting.add(key)
+        self.hass.async_create_task(self._adopt_timed(key, entity, st.attributes.get("temperature")))
+
+    async def _override_since(self, entity: str):
+        """When the thermostat's current override began: the start of the unbroken run of states with is_override set, from the recorder."""
+        try:
+            from homeassistant.components.recorder import get_instance, history
+            now = dt_util.utcnow()
+
+            def _query():
+                return history.state_changes_during_period(self.hass, now - timedelta(hours=48), now, entity, no_attributes=False, include_start_time_state=True).get(entity, [])
+            states = await get_instance(self.hass).async_add_executor_job(_query)
+        except Exception:  # no recorder, or it is busy: the caller falls back to timing from now
+            return None
+        since = None
+        for st in reversed(states):
+            if not st.attributes.get("is_override"):
+                break
+            since = st.last_updated
+        return since
+
+    async def _adopt_timed(self, key: str, entity: str, temp) -> None:
+        try:
+            minutes = float(self.opts.get(CONF_HOLD_MINUTES, HOLD_MINUTES))
+            since = await self._override_since(entity)
+            now = dt_util.utcnow()
+            until = (since if since is not None else now) + timedelta(minutes=minutes)
+            if key in self._own:
+                return
+            if until <= now:
+                await self._own_due(key, entity, None, False, temp, None)  # it has already lasted longer than the hold time
+                return
+            self._own[key] = {"prev": None, "by_user": False, "until": until,
+                              "cancel": async_call_later(self.hass, (until - now).total_seconds(), partial(self._own_due, key, entity, None, False, temp))}
+        finally:
+            self._adopting.discard(key)
+
+    @callback
+    def _adopt_all(self, _now=None) -> None:
+        for e in self.all_climates:
+            self._adopt(e, self._usable(e))
 
     async def _own_due(self, key: str, entity: str, prev, by_user: bool, temp, _now) -> None:
         self._own.pop(key, None)
