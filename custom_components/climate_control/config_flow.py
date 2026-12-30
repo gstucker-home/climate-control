@@ -1,4 +1,4 @@
-"""Config flow: boiler settings, then add/remove rooms from the options menu."""
+"""Config flow: boiler settings and radiator thermostat settings. Rooms are Home Assistant areas, so there are none to add."""
 from __future__ import annotations
 
 import voluptuous as vol
@@ -8,7 +8,7 @@ from homeassistant.util import slugify
 
 from .const import *
 from .cost import parse_cop_table
-from .helpers import default_name as _default_name, pending_rooms, room_climates as _climates, unique_name as _unique_name, used_climates
+from .helpers import thermostats
 
 
 class ClimateControlFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -18,7 +18,7 @@ class ClimateControlFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if self._async_current_entries():
             return self.async_abort(reason="single_instance_allowed")
         if user_input is not None:
-            self._opts = {**DEFAULTS, **user_input, CONF_ROOMS: []}
+            self._opts = {**DEFAULTS, **user_input}
             if user_input[CONF_MODE] == MODE_COMBI_AC:
                 return await self.async_step_energy()
             return await self.async_step_usage()
@@ -28,20 +28,8 @@ class ClimateControlFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Optional: the energy supplier's (or a smart meter's) previous-day gas and electricity sensors."""
         if user_input is not None:
             self._opts = _merge(self._opts, user_input, USAGE_KEYS)
-            return await self.async_step_rooms()
+            return self.async_create_entry(title="Climate Control", data={}, options=self._opts)
         return self.async_show_form(step_id="usage", data_schema=_usage_schema(self._opts))
-
-    async def async_step_rooms(self, user_input=None):
-        """Offer to make a room for every thermostat found, grouped by Home Assistant area."""
-        planned = pending_rooms(self.hass, self._opts)
-        if not planned:
-            return self.async_create_entry(title="Climate Control", data={}, options=self._opts)
-        if user_input is not None:
-            if user_input["confirm"]:
-                self._opts = {**self._opts, CONF_ROOMS: list(self._opts.get(CONF_ROOMS, [])) + planned}
-            return self.async_create_entry(title="Climate Control", data={}, options=self._opts)
-        listing = "\n".join(f"- {p[CONF_ROOM_NAME]}: " + ", ".join(p[CONF_CLIMATES]) for p in planned)
-        return self.async_show_form(step_id="rooms", data_schema=vol.Schema({vol.Required("confirm", default=True): bool}), description_placeholders={"rooms": listing})
 
     async def async_step_energy(self, user_input=None):
         if user_input is not None:
@@ -207,11 +195,8 @@ def _ac_schema(o):
 
 
 class OptionsFlow(config_entries.OptionsFlow):
-    def _used(self, skip: str | None = None) -> list[str]:
-        return used_climates(self.config_entry.options, skip)
-
     async def async_step_init(self, user_input=None):
-        menu = ["add_all", "add_room", "edit_room", "remove_room", "settings", "manual", "usage"]
+        menu = ["thermostats", "settings", "manual", "usage"]
         if self.config_entry.options.get(CONF_MODE) == MODE_COMBI_AC:
             menu += ["energy", "battery", "ac", "ac_unit"]
         return self.async_show_menu(step_id="init", menu_options=menu)
@@ -301,94 +286,36 @@ class OptionsFlow(config_entries.OptionsFlow):
             vol.Required(CONF_BOOST_DELTA, default=o.get(CONF_BOOST_DELTA, BOOST_DELTA)): _num(0.5, 6, 0.5, "°C"),
         }))
 
-    # ---- add rooms ----------------------------------------------------
-    async def async_step_add_room(self, user_input=None):
-        """Step 1: pick one or more thermostats for the room."""
+    # ---- radiator thermostats ------------------------------------------
+    async def async_step_thermostats(self, user_input=None):
+        """Pick a radiator thermostat to set its radiator size or a room temperature sensor. Rooms themselves are Home Assistant areas."""
+        found = thermostats(self.hass, self.config_entry.options)
+        if not found:
+            return self.async_abort(reason="no_thermostats")
         if user_input is not None:
-            self._picked = user_input[CONF_CLIMATES]
-            return await self.async_step_add_room_name()
-        return self.async_show_form(step_id="add_room", data_schema=vol.Schema({
-            vol.Required(CONF_CLIMATES): sel.EntitySelector(sel.EntitySelectorConfig(domain="climate", multiple=True, exclude_entities=self._used())),
+            self._thermo = user_input["thermostat"]
+            return await self.async_step_thermostat_details()
+        return self.async_show_form(step_id="thermostats", data_schema=vol.Schema({
+            vol.Required("thermostat"): sel.EntitySelector(sel.EntitySelectorConfig(domain="climate", include_entities=found)),
         }))
 
-    async def async_step_add_room_name(self, user_input=None):
-        """Step 2: name the room, and optionally choose its temperature sensor."""
+    async def async_step_thermostat_details(self, user_input=None):
         o = dict(self.config_entry.options)
-        rooms = list(o.get(CONF_ROOMS, []))
-        taken = {slugify(r[CONF_ROOM_NAME]) for r in rooms}
-        schema = lambda default: vol.Schema({
-            vol.Required(CONF_ROOM_NAME, default=default): str,
-            vol.Optional(CONF_SENSOR): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="temperature")),
-        })
+        cur = (o.get(CONF_THERMOSTATS) or {}).get(self._thermo) or {}
         if user_input is not None:
-            name = user_input[CONF_ROOM_NAME].strip()
-            if slugify(name) in taken:
-                return self.async_show_form(step_id="add_room_name", data_schema=schema(_unique_name(name, taken)), errors={CONF_ROOM_NAME: "name_exists"})
-            room = {CONF_ROOM_NAME: name, CONF_CLIMATES: list(self._picked)}
-            if user_input.get(CONF_SENSOR):
-                room[CONF_SENSOR] = user_input[CONF_SENSOR]
-            return self.async_create_entry(data={**o, CONF_ROOMS: rooms + [room]})
-        return self.async_show_form(step_id="add_room_name", data_schema=schema(_unique_name(_default_name(self.hass, self._picked[0]), taken)))
-
-    async def async_step_add_all(self, user_input=None):
-        """Add every thermostat not yet in a room, grouped by Home Assistant area."""
-        o = dict(self.config_entry.options)
-        planned = pending_rooms(self.hass, o)
-        if not planned:
-            return self.async_abort(reason="no_new_thermostats")
-        if user_input is not None:
-            return self.async_create_entry(data={**o, CONF_ROOMS: list(o.get(CONF_ROOMS, [])) + planned})
-        listing = "\n".join(f"- {p[CONF_ROOM_NAME]}: " + ", ".join(p[CONF_CLIMATES]) for p in planned)
-        return self.async_show_form(step_id="add_all", data_schema=vol.Schema({vol.Required("confirm", default=True): bool}), description_placeholders={"rooms": listing})
-
-    # ---- edit a room ---------------------------------------------------
-    async def async_step_edit_room(self, user_input=None):
-        rooms = self.config_entry.options.get(CONF_ROOMS, [])
-        if not rooms:
-            return self.async_abort(reason="no_rooms")
-        if user_input is not None:
-            self._editing = user_input["room"]
-            return await self.async_step_edit_room_details()
-        return self.async_show_form(step_id="edit_room", data_schema=vol.Schema({
-            vol.Required("room"): sel.SelectSelector(sel.SelectSelectorConfig(options=[r[CONF_ROOM_NAME] for r in rooms])),
-        }))
-
-    async def async_step_edit_room_details(self, user_input=None):
-        o = dict(self.config_entry.options)
-        rooms = list(o.get(CONF_ROOMS, []))
-        cur = next(r for r in rooms if r[CONF_ROOM_NAME] == self._editing)
-        if user_input is not None:
-            new = {CONF_ROOM_NAME: self._editing, CONF_CLIMATES: user_input[CONF_CLIMATES]}
-            if user_input.get(CONF_SENSOR):
-                new[CONF_SENSOR] = user_input[CONF_SENSOR]
+            mine = {}
             if user_input.get(CONF_RAD_WATTS):
-                new[CONF_RAD_WATTS] = float(user_input[CONF_RAD_WATTS])
-            if user_input.get(CONF_AC):
-                new[CONF_AC] = user_input[CONF_AC]
-                if user_input.get(CONF_AC_POWER):
-                    new[CONF_AC_POWER] = user_input[CONF_AC_POWER]
-            return self.async_create_entry(data={**o, CONF_ROOMS: [new if r is cur else r for r in rooms]})
-        sensor_key = vol.Optional(CONF_SENSOR, description={"suggested_value": cur.get(CONF_SENSOR)}) if cur.get(CONF_SENSOR) else vol.Optional(CONF_SENSOR)
-        fields = {
-            vol.Required(CONF_CLIMATES, default=_climates(cur)): sel.EntitySelector(sel.EntitySelectorConfig(domain="climate", multiple=True, exclude_entities=self._used(skip=self._editing))),
-            sensor_key: sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="temperature")),
-        }
-        fields[vol.Optional(CONF_RAD_WATTS, description={"suggested_value": cur.get(CONF_RAD_WATTS)}) if cur.get(CONF_RAD_WATTS) else vol.Optional(CONF_RAD_WATTS)] = sel.NumberSelector(
-            sel.NumberSelectorConfig(min=0, max=10000, step=50, unit_of_measurement="W"))
-        units = o.get(CONF_AC_UNITS) or []
-        if o.get(CONF_MODE) == MODE_COMBI_AC and units:
-            fields[vol.Optional(CONF_AC, description={"suggested_value": cur.get(CONF_AC)}) if cur.get(CONF_AC) else vol.Optional(CONF_AC)] = sel.EntitySelector(
-                sel.EntitySelectorConfig(domain="climate", include_entities=units))
-            fields[vol.Optional(CONF_AC_POWER, description={"suggested_value": cur.get(CONF_AC_POWER)}) if cur.get(CONF_AC_POWER) else vol.Optional(CONF_AC_POWER)] = sel.EntitySelector(
-                sel.EntitySelectorConfig(domain="sensor", device_class="power"))
-        return self.async_show_form(step_id="edit_room_details", data_schema=vol.Schema(fields), description_placeholders={"room": self._editing})
-
-    async def async_step_remove_room(self, user_input=None):
-        o = dict(self.config_entry.options)
-        rooms = o.get(CONF_ROOMS, [])
-        if user_input is not None:
-            keep = [r for r in rooms if r[CONF_ROOM_NAME] not in user_input["remove"]]
-            return self.async_create_entry(data={**o, CONF_ROOMS: keep})
-        return self.async_show_form(step_id="remove_room", data_schema=vol.Schema({
-            vol.Required("remove", default=[]): sel.SelectSelector(sel.SelectSelectorConfig(options=[r[CONF_ROOM_NAME] for r in rooms], multiple=True)),
-        }))
+                mine[CONF_RAD_WATTS] = float(user_input[CONF_RAD_WATTS])
+            if user_input.get(CONF_SENSOR):
+                mine[CONF_SENSOR] = user_input[CONF_SENSOR]
+            all_t = {k: v for k, v in (o.get(CONF_THERMOSTATS) or {}).items() if k != self._thermo}
+            if mine:
+                all_t[self._thermo] = mine
+            return self.async_create_entry(data={**o, CONF_THERMOSTATS: all_t})
+        watts = vol.Optional(CONF_RAD_WATTS, description={"suggested_value": cur.get(CONF_RAD_WATTS)}) if cur.get(CONF_RAD_WATTS) else vol.Optional(CONF_RAD_WATTS)
+        sensor = vol.Optional(CONF_SENSOR, description={"suggested_value": cur.get(CONF_SENSOR)}) if cur.get(CONF_SENSOR) else vol.Optional(CONF_SENSOR)
+        st = self.hass.states.get(self._thermo)
+        return self.async_show_form(step_id="thermostat_details", data_schema=vol.Schema({
+            watts: sel.NumberSelector(sel.NumberSelectorConfig(min=0, max=10000, step=50, unit_of_measurement="W")),
+            sensor: sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor", device_class="temperature")),
+        }), description_placeholders={"thermostat": (st.attributes.get("friendly_name") if st else None) or self._thermo})

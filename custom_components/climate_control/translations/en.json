@@ -100,7 +100,7 @@
         "data_description": {
           "cop_table": "How efficiently this air conditioner heats at different outside temperatures: its COP (coefficient of performance), the kWh of heat it delivers for each kWh of electricity. Enter pairs of 'outside °C: COP', from the unit's datasheet or heating performance table (for example 7: 4.5, 2: 3.8, -7: 2.8). Do not use the seasonal SCOP figure, which is one average number. Colder than the lowest temperature listed, gas is used.",
           "ac_draw_w": "How much electricity this air conditioner draws while heating, in watts. Used to work out whether the battery can supply it. Replaced by the real measured figure once the unit has a power sensor and has run.",
-          "ac_power": "Optional. A power sensor measuring this air conditioner, for example a channel of a Shelly EM clamp meter. Once the unit has run, Climate Control uses the measured watts instead of the typical draw. A room's own power sensor under Edit a room, if set, takes priority."
+          "ac_power": "Optional. A power sensor measuring this air conditioner, for example a channel of a Shelly EM clamp meter. Once the unit has run, Climate Control uses the measured watts instead of the typical draw."
         }
       },
       "usage": {
@@ -113,16 +113,6 @@
         "data_description": {
           "gas_meter_sensor": "An energy sensor in kWh holding the whole house's gas use for the previous day. Gas also covers hot water and cooking, so Climate Control works out the heating share from the boiler's run time.",
           "electricity_meter_sensor": "An energy sensor in kWh holding the whole house's electricity use for the previous day. Shown for reference next to the air conditioners' own measured use."
-        }
-      },
-      "rooms": {
-        "title": "Add your rooms",
-        "description": "These rooms will be created from the thermostats Home Assistant already knows. Thermostats in the same Home Assistant area share a room:\n\n{rooms}\n\nUntick to skip this and add rooms yourself later from the gear icon.",
-        "data": {
-          "confirm": "Add these rooms"
-        },
-        "data_description": {
-          "confirm": "Tick to create all the rooms listed above. Schedules start empty; you set them up afterwards."
         }
       }
     },
@@ -138,10 +128,7 @@
       "init": {
         "title": "Climate Control",
         "menu_options": {
-          "add_all": "Add all my thermostats",
-          "add_room": "Add a room",
-          "edit_room": "Edit a room",
-          "remove_room": "Remove a room",
+          "thermostats": "Radiator thermostats (size, room sensor)",
           "settings": "Boiler settings",
           "energy": "Electricity and gas prices",
           "battery": "Home battery",
@@ -176,74 +163,6 @@
           "heat_stop_gap": "Once a room is calling for heat, it keeps calling until it is this many degrees above its target. 0 means it stops when the target is reached. A small value like 0.2 gives the boiler longer, less frequent runs.",
           "flow_temp": "The temperature the boiler sends to the radiators, from its central heating dial (Greenstar dial 5 is about 74 °C). Used to estimate how much heat each radiator gives.",
           "flow_drop": "How much the water cools going round the radiators, normally 10 to 20 °C on a modern condensing boiler. Climate Control uses the average of flow and return as the radiator's water temperature."
-        }
-      },
-      "add_room": {
-        "title": "Add a room",
-        "description": "Choose one or more thermostats for this room, for example a room stat and its radiator valves. You can name the room on the next screen.",
-        "data": {
-          "climates": "Thermostats"
-        },
-        "data_description": {
-          "climates": "The radiator thermostats or valves that belong to this room."
-        }
-      },
-      "remove_room": {
-        "title": "Remove a room",
-        "data": {
-          "remove": "Rooms to remove"
-        },
-        "data_description": {
-          "remove": "The rooms to remove. Their thermostats are not changed, they just stop being managed by Climate Control."
-        }
-      },
-      "add_room_name": {
-        "title": "Name the room",
-        "description": "The name is suggested from the thermostat's area in Home Assistant. A room temperature sensor is optional: valves that accept an outside reading (such as the Sonoff TRVZB) will use it instead of their own sensor.",
-        "data": {
-          "name": "Room name",
-          "temp_sensor": "Room temperature sensor (optional)"
-        },
-        "data_description": {
-          "name": "The room's name as it appears in Climate Control.",
-          "temp_sensor": "A room temperature sensor. If set, valves that accept an outside reading (such as the Sonoff TRVZB) use it instead of their own, and it is used for the room's reading."
-        }
-      },
-      "add_all": {
-        "title": "Add all my thermostats",
-        "description": "These rooms will be added. Thermostats in the same Home Assistant area share a room:\n\n{rooms}",
-        "data": {
-          "confirm": "Add them"
-        },
-        "data_description": {
-          "confirm": "Tick to add all the rooms listed above."
-        }
-      },
-      "edit_room": {
-        "title": "Edit a room",
-        "data": {
-          "room": "Room"
-        },
-        "data_description": {
-          "room": "The room to edit."
-        }
-      },
-      "edit_room_details": {
-        "title": "Edit {room}",
-        "description": "Add or remove thermostats, or set the room temperature sensor. Valves that accept an outside reading (such as the Sonoff TRVZB) will use the sensor instead of their own. If an air conditioner heats this room, choose it at the bottom: Climate Control then uses whichever of gas or the air conditioner is cheaper.",
-        "data": {
-          "climates": "Thermostats",
-          "temp_sensor": "Room temperature sensor (optional)",
-          "ac_climate": "Air conditioner heating this room (optional)",
-          "ac_power": "Power sensor measuring this air conditioner (optional, for example a Shelly EM channel)",
-          "radiator_watts": "Total radiator output (W)"
-        },
-        "data_description": {
-          "climates": "The radiator thermostats or valves that belong to this room.",
-          "temp_sensor": "A room temperature sensor. If set, valves that accept an outside reading (such as the Sonoff TRVZB) use it instead of their own, and it is used for the room's reading.",
-          "ac_climate": "The air conditioner that heats and cools this room. Choose it only if this room has one.",
-          "ac_power": "A power sensor measuring this air conditioner (for example a Shelly EM channel). Lets Climate Control learn how much electricity it really uses.",
-          "radiator_watts": "The room's radiators added together at the standard rating (water 50 °C above the room, often printed as 'ΔT50' on the data sheet or in the radiator's specification). Optional. Used on the Usage tab to estimate the heat each room takes."
         }
       },
       "energy": {
@@ -317,7 +236,7 @@
         "data_description": {
           "cop_table": "How efficiently this air conditioner heats at different outside temperatures: its COP (coefficient of performance), the kWh of heat it delivers for each kWh of electricity. Enter pairs of 'outside °C: COP', from the unit's datasheet or heating performance table (for example 7: 4.5, 2: 3.8, -7: 2.8). Do not use the seasonal SCOP figure, which is one average number. Colder than the lowest temperature listed, gas is used.",
           "ac_draw_w": "How much electricity this air conditioner draws while heating, in watts. Used to work out whether the battery can supply it. Replaced by the real measured figure once the unit has a power sensor and has run.",
-          "ac_power": "Optional. A power sensor measuring this air conditioner, for example a channel of a Shelly EM clamp meter. Once the unit has run, Climate Control uses the measured watts instead of the typical draw. A room's own power sensor under Edit a room, if set, takes priority."
+          "ac_power": "Optional. A power sensor measuring this air conditioner, for example a channel of a Shelly EM clamp meter. Once the unit has run, Climate Control uses the measured watts instead of the typical draw."
         }
       },
       "ac_unit": {
@@ -353,16 +272,36 @@
           "gas_meter_sensor": "An energy sensor in kWh holding the whole house's gas use for the previous day. Gas also covers hot water and cooking, so Climate Control works out the heating share from the boiler's run time.",
           "electricity_meter_sensor": "An energy sensor in kWh holding the whole house's electricity use for the previous day. Shown for reference next to the air conditioners' own measured use."
         }
+      },
+      "thermostats": {
+        "title": "Radiator thermostats",
+        "description": "Rooms are the areas you set up in Home Assistant, so there is nothing to add here. A thermostat belongs to the room (area) it is in. To move one, change its area in Home Assistant. Choose a thermostat to set its radiator size or an optional room temperature sensor.",
+        "data": {
+          "thermostat": "Thermostat"
+        },
+        "data_description": {
+          "thermostat": "The radiator thermostat or valve to set up."
+        }
+      },
+      "thermostat_details": {
+        "title": "{thermostat}",
+        "description": "Radiator size is used to estimate how much gas each room uses; a room with several radiators adds them up. A room temperature sensor is optional: valves that accept an outside reading (such as the Sonoff TRVZB) will use it instead of their own sensor.",
+        "data": {
+          "radiator_watts": "Radiator output",
+          "temp_sensor": "Room temperature sensor"
+        },
+        "data_description": {
+          "radiator_watts": "The radiator output at the standard rating (water 50 °C above the room), from the radiator label or a heat output calculator.",
+          "temp_sensor": "Optional. Leave empty to use the thermostat's own reading."
+        }
       }
     },
     "error": {
-      "name_exists": "A room with that name already exists.",
       "bad_cop_table": "Enter at least two pairs like '7: 4.5, -7: 2.8'. Efficiency must be above zero."
     },
     "abort": {
-      "no_new_thermostats": "Every thermostat is already in a room.",
-      "no_rooms": "There are no rooms to edit yet.",
-      "no_ac_units": "No air conditioners are set up yet. Add them under Air conditioning first."
+      "no_ac_units": "No air conditioners are set up yet. Add them under Air conditioning first.",
+      "no_thermostats": "No thermostats were found. Add your radiator thermostats to Home Assistant first."
     }
   },
   "selector": {

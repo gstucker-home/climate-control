@@ -11,6 +11,7 @@ from homeassistant.helpers import device_registry as dr
 
 from . import websocket_api
 from .const import DOMAIN
+from .helpers import migrate_options
 from .manager import Manager
 
 PANEL_URL = "climate-control"
@@ -25,6 +26,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    if (migrated := migrate_options(hass, entry)) is not None:  # 2.1.0: rooms are now Home Assistant areas
+        hass.config_entries.async_update_entry(entry, options=migrated)
     manager = Manager(hass, entry)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = manager
     await manager.async_start()
@@ -38,7 +41,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if PANEL_URL not in hass.data.get("frontend_panels", {}):
         await panel_custom.async_register_panel(
             hass, webcomponent_name="climate-control-panel", frontend_url_path=PANEL_URL,
-            module_url=f"{STATIC}/climate-control-panel.js?v=56", sidebar_title="Climate Control",
+            module_url=f"{STATIC}/climate-control-panel.js?v=58", sidebar_title="Climate Control",
             sidebar_icon="mdi:home-thermometer", require_admin=False,
         )
     entry.async_on_unload(entry.add_update_listener(_reload))

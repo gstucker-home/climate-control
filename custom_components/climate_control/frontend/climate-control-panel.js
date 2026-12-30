@@ -125,7 +125,7 @@ class ClimateControlPanel extends HTMLElement {
     if (!v) return;
     if (this._err) { v.innerHTML = `<div class="card"><h2>Not available</h2>${esc(this._err)}<br>Add the Climate Control integration under Settings → Devices &amp; services.</div>`; return; }
     if (!this._data) { v.innerHTML = `<div class="card">Loading…</div>`; return; }
-    if (!this._data.rooms.length && this.tab !== "settings") { v.innerHTML = `<div class="card"><h2>No rooms yet</h2>Go to Settings → Devices &amp; services → Climate Control → Configure, and choose <b>Add all my thermostats</b> or <b>Add a room</b>.</div>`; return; }
+    if (!this._data.rooms.length && this.tab !== "settings") { v.innerHTML = `<div class="card"><h2>No rooms yet</h2>Rooms are Home Assistant areas. Put your radiator thermostats in areas (Settings → Areas, labels &amp; zones), and they appear here.</div>`; return; }
     if (this.tab === "control") { if (force || !v.firstChild || !v.querySelector(".rooms")) this._control(v); else this._ctl.update(); }
     else if (this.tab === "schedules") this._schedules(v);
     else if (this.tab === "status") this._status(v);
@@ -135,6 +135,7 @@ class ClimateControlPanel extends HTMLElement {
   }
 
   _roomArea(room) {
+    if (room.area_id) return room.area_id;
     const ents = this._hass.entities || {}, devs = this._hass.devices || {};
     const first = ents[room.climates[0]];
     let area = first && first.area_id;
@@ -238,7 +239,7 @@ class ClimateControlPanel extends HTMLElement {
         const acRow = (act) => { const n = acNames(act), word = act === "cooling" ? "cooling" : "heating"; return `<div class="row"><span>Air conditioner ${word} call<div class="sub">${n.length ? `Air conditioner ${word}: ` + n.map(esc).join(", ") : `No air conditioner is ${word}.`}</div></span><span>${n.length ? DOT.g + " Running" : DOT.b + " Idle"}</span></div>`; };
         const modeBtns = d.cooling_entity ? `<div class="row"><span>Mode<div class="sub">Applies to the whole house. Cooling stops all heating in every room.</div></span><span><button class="bt ${cool ? "" : "on"}" data-md="heat" title="Normal heating: the heating schedules run, gas or the air conditioner, and nothing cools.">Heating</button> <button class="bt ${cool ? "on" : ""}" data-md="cool" title="Cooling: no room is heated (radiator valves held at frost) and the air conditioners follow their cooling schedules.">Cooling</button></span></div>` : "";
         const awayRow = `<div class="row"><span title="Works in both heating and cooling mode: turns every air conditioner off and holds every radiator at the frost temperature, so the boiler only runs to stop the house freezing. Controls are locked until Away mode is switched off.">Away mode<div class="sub">Heating and cooling: air conditioners off, radiators held at frost protection</div></span><button class="sw ${away ? "on" : ""}" data-act="flag" data-e="${d.away_entity}"></button></div>`;
-        top.innerHTML = (np ? `<div class="card" style="border-color:var(--primary-color)"><div class="row"><span>${np} new thermostat room${np > 1 ? "s" : ""} found</span><button class="bt on" data-act="tab" data-t="settings">Review</button></div></div>` : "") +
+        top.innerHTML = (np ? `<div class="card" style="border-color:var(--primary-color)"><div class="row"><span>${np} thermostat${np > 1 ? "s are" : " is"} in no area, so not controlled</span><button class="bt on" data-act="tab" data-t="settings">Choose areas</button></div></div>` : "") +
           (away ? `<div class="banner">✈ <b>Away mode is on.</b> ${cool ? "The air conditioners are off and the radiator valves are held at the frost temperature" : `Thermostats are held at the frost temperature (${d.frost} °C) and the boiler only runs for frost protection`}. Controls are locked until Away mode is switched off.</div>` : "") +
           (boilerBad && boiler === "on" && !cool ? `<div class="banner">${DOT.r} <b>The boiler is being called for heat but its switch is unavailable.</b> Home Assistant cannot reach it, so it cannot be switched on. The call is still recorded, and the switch will follow as soon as it is back.</div>` : "") +
           `<div class="card"><h2>House</h2>${modeBtns}${awayRow}</div>` +
@@ -584,7 +585,7 @@ class ClimateControlPanel extends HTMLElement {
       <div class="row"><span>Off delay<div class="sub">How long demand must be absent before the boiler starts to switch off.</div></span><span>${d.off_delay} min</span></div>
       <div style="margin-top:12px"><button class="bt on" data-act="nav" data-p="/config/integrations/integration/climate_control">Change settings, add or remove rooms</button></div></div>
       ${this._energyHtml()}
-      <div class="card"><div class="hdr"><h2>New thermostats</h2><button class="bt" data-act="rescan">Rescan</button></div>${this._pendingHtml()}</div>
+      <div class="card"><div class="hdr"><h2>Thermostats without an area</h2><button class="bt" data-act="rescan">Rescan</button></div>${this._pendingHtml()}</div>
       ${this._orphanHtml()}
       <div class="card"><h2>Rooms</h2>${d.rooms.map((r) => `<div class="row"><span>${esc(r.name)}</span><span class="sub">${esc(r.climate)}</span></div>`).join("") || '<div class="sub">No rooms yet.</div>'}</div>`;
   }
@@ -631,10 +632,10 @@ class ClimateControlPanel extends HTMLElement {
 
   _pendingHtml() {
     const p = this._pending || [];
-    if (!p.length) return `<div class="sub">No new thermostats found. Every thermostat in Home Assistant is already in a room. Add a new thermostat to Home Assistant first, then press Rescan.</div>`;
-    return `<div class="sub" style="margin-bottom:8px">These thermostats are not in a room yet. Thermostats in the same Home Assistant area share a room. Rename a room if you like, then add it.</div>` +
-      p.map((g, i) => `<div class="row"><span><input data-act="pname" data-i="${i}" value="${esc(g.name)}" style="width:200px"><div class="sub">${g.climates.map(esc).join(", ")}</div></span><button class="bt on" data-act="addroom" data-i="${i}">Add room</button></div>`).join("") +
-      (p.length > 1 ? `<div style="margin-top:10px"><button class="bt on" data-act="addall">Add all ${p.length} rooms</button></div>` : "");
+    if (!p.length) return `<div class="sub">Every thermostat is in an area, so every one is a room. To move a thermostat to another room, change its area in Home Assistant.</div>`;
+    const areas = Object.values(this._hass.areas || {}).sort((x, y) => x.name.localeCompare(y.name));
+    return `<div class="sub" style="margin-bottom:8px">Rooms are Home Assistant areas. These thermostats are in no area yet, so they are not controlled. Choose the area each one is in.</div>` +
+      p.map((g, i) => `<div class="row"><span>${esc(g.name)}<div class="sub">${esc(g.entity_id)}</div></span><span><select data-act="parea" data-i="${i}"><option value="">Choose area</option>${areas.map((x) => `<option value="${esc(x.area_id)}">${esc(x.name)}</option>`).join("")}</select> <button class="bt on" data-act="setarea" data-i="${i}">Set area</button></span></div>`).join("");
   }
 
   _orphanHtml() {
@@ -682,11 +683,11 @@ class ClimateControlPanel extends HTMLElement {
       } catch (err) { alert("Could not copy: " + (err.message || err)); }
     }
     else if (a === "rescan") { await this._load(); this._view(); }
-    else if (a === "addroom" || a === "addall") {
-      const names = [...this.shadowRoot.querySelectorAll('[data-act="pname"]')].map((i) => i.value);
-      const pick = a === "addall" ? this._pending.map((g, i) => ({ name: names[i] || g.name, climates: g.climates })) : [{ name: names[+el.dataset.i] || this._pending[+el.dataset.i].name, climates: this._pending[+el.dataset.i].climates }];
-      try { await this._hass.callWS({ type: "climate_control/add_rooms", rooms: pick }); this._shell(); setTimeout(() => this._load(), 4000); }
-      catch (err) { alert("Could not add: " + (err.message || err)); }
+    else if (a === "setarea") {
+      const g = this._pending[+el.dataset.i], area = (this.shadowRoot.querySelector(`[data-act="parea"][data-i="${el.dataset.i}"]`) || {}).value;
+      if (!area) { alert("Choose an area first."); return; }
+      try { await this._hass.callWS({ type: "climate_control/set_area", entity_id: g.entity_id, area_id: area }); this._shell(); setTimeout(() => this._load(), 6000); }
+      catch (err) { alert("Could not set the area: " + (err.message || err)); }
     }
     else if (a === "eedit") { this._editEnergy = true; this._view(); }
     else if (a === "ecancel") { this._editEnergy = false; this._view(); }

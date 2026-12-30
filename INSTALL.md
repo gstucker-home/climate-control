@@ -89,20 +89,20 @@ Download `climate_control-<version>.zip` from the repository's Releases page and
    - **Minimum on time, minimum off time, off delay**: leave the defaults unless you know you need to change them. They stop the boiler switching on and off too often.
 3. Click **Submit**. If you chose boiler and air conditioning, setup then asks for your electricity and gas prices (the values shown are only examples, so enter your own tariff), your home battery if you have one, and your air conditioners and their efficiency. Every one of these can be changed later from the gear icon.
 4. **Energy usage sensors (optional):** pick the sensors from your energy supplier's integration (or a smart meter) that report yesterday's gas and electricity use in kWh. Leave them empty if you have none.
-5. **Add your rooms:** setup lists every thermostat Home Assistant already knows, grouped by area, and offers to create a room for each. Untick it to add rooms yourself later. Schedules always start empty and are yours to set.
+5. **Rooms:** there is nothing to add. Every Home Assistant area that has a thermostat in it is a room. Schedules always start empty and are yours to set.
 6. A box may ask you to **name and assign** the "Climate Control" device. This is only Climate Control's own entry in Home Assistant, so click **Skip and finish**.
 
 ---
 
-## Part 5: Add your rooms
+## Part 5: Check your rooms
 
-If you accepted the rooms offered at the end of setup, you already have them: skip to Part 6, or follow this part to add more later.
+Rooms come from your Home Assistant areas (Part 1), so there is no list to build. If a thermostat is missing from the Control tab, it is not in an area yet: the Settings tab lists such thermostats and lets you choose an area for each.
 
 1. Go to **Settings, Devices & services**, then **Climate Control**.
 2. Click the **gear icon** on the Climate Control entry. (There is no button called "Configure".)
-3. Choose **Add all my thermostats**. Climate Control makes a room for each thermostat, grouped by the Home Assistant area you gave it, and uses the area name as the room name.
-4. If you would rather pick rooms yourself, choose **Add a room** instead. You then choose the thermostats and a name.
-5. Optionally, if a room has a separate room temperature sensor, choose **Edit a room** and select it. Some valves (such as the Sonoff TRVZB) can then use that reading.
+3. Choose **Radiator thermostats** to set a radiator size (used for the gas estimate; a room with several radiators adds them up), or an optional room temperature sensor, for one thermostat at a time.
+4. To move a thermostat to another room, change its area in Home Assistant. Climate Control follows.
+5. Some valves (such as the Sonoff TRVZB) can use a separate room temperature sensor: set it on that thermostat under **Radiator thermostats**.
 
 ---
 
@@ -118,20 +118,20 @@ Open **Climate Control** in the sidebar. It has these tabs:
 
 ### Usage and Graphs
 
-- **Usage**: boiler hours, starts and average run, every boiler call with the room temperatures at the start and end and any overrun, estimated heat and gas per room, and (with air conditioners) their electricity, cost and saving against gas. For the gas figures, enter each room's **total radiator output (W)** under Edit a room, and set the boiler flow temperature and efficiency in Settings.
+- **Usage**: boiler hours, starts and average run, every boiler call with the room temperatures at the start and end and any overrun, estimated heat and gas per room, and (with air conditioners) their electricity, cost and saving against gas. For the gas figures, enter each radiator's **output (W)** under Radiator thermostats, and set the boiler flow temperature and efficiency in Settings.
 - **Graphs**: a bar chart of every room for Today, 7 days or Month (gas kWh, gas cost, hours called, or gas against air conditioner cost). **Example data** shows what it will look like before you have history.
 - Daily totals are also available as Home Assistant sensors (boiler on-time, starts, gas estimate, per-room gas, air conditioner electricity, cost and saving) for your own dashboards.
 - Optional: give Climate Control your energy supplier's previous-day gas and electricity sensors (Configure, Energy usage sensors) and it learns how much gas each boiler hour uses.
 
 ### Air conditioning (optional)
 
-If a room has an air conditioner, turn on **Air conditioning** in the options menu and choose its air conditioner under **Edit a room**. Each air conditioner's details step (COP and typical draw) also takes an optional power sensor, such as a Shelly EM channel, so the measured watts replace the typical draw; a room's own power sensor under Edit a room takes priority. Set your electricity and gas prices in **Electricity and gas prices**. Climate Control then picks the cheapest of gas or the air conditioner for each room, can run the whole house in **Cooling** mode, and shows the Heating source for each room (Automatic, Air conditioner or Gas). Change a temperature by hand and it is held until the next schedule step; the room's pop-out also has Boost and Cancel overrides for every room.
+If a room has an air conditioner, turn on **Air conditioning** in the options menu and put the air conditioner in the same Home Assistant area as the room it heats (Climate Control finds it by its area). Each air conditioner's details step (COP and typical draw) also takes an optional power sensor, such as a Shelly EM channel, so the measured watts replace the typical draw. Set your electricity and gas prices in **Electricity and gas prices**. Climate Control then picks the cheapest of gas or the air conditioner for each room, can run the whole house in **Cooling** mode, and shows the Heating source for each room (Automatic, Air conditioner or Gas). Change a temperature by hand and it is held until the next schedule step; the room's pop-out also has Boost and Cancel overrides for every room.
 
 ### Adding a thermostat later
 
 1. Add the new thermostat to Home Assistant and give it an area (Part 1).
 2. Open **Climate Control**, then the **Settings** tab, and click **Rescan**.
-3. The new room appears under **New thermostats**. Rename it if you like and click **Add room**.
+3. The new thermostat joins the room (area) it is in. If it is in no area, it is listed on the Settings tab: choose its area there.
 
 ---
 

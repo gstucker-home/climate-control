@@ -10,7 +10,7 @@ from datetime import timedelta
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Context, HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.storage import Store
@@ -18,6 +18,7 @@ from homeassistant.util import dt as dt_util, slugify
 
 from . import cost, usage
 from .const import *
+from .helpers import build_rooms
 from .schedule import DAYS, active_temp, clean_steps, next_change
 
 _LOGGER = logging.getLogger(__name__)
@@ -32,6 +33,8 @@ class Manager:
         self._boiler_task: asyncio.Task | None = None
         self._guards: dict[str, callable] = {}
         self._boiler_want = None
+        self._rooms: dict | None = None
+        self._reg_timer = None
         self._call_on = False  # the boiler call: Climate Control's own decision (after the minimum on/off times and off delay), which the boiler switch then follows
         self._calling: set = set()  # thermostats currently counted as calling for heat (for the start and stop gap)
         self._unsubs: list = []
@@ -47,11 +50,26 @@ class Manager:
 
     @property
     def rooms(self) -> dict[str, dict]:
-        out = {}
-        for r in self.opts.get(CONF_ROOMS, []):
-            climates = list(r.get(CONF_CLIMATES) or ([r[CONF_CLIMATE]] if r.get(CONF_CLIMATE) else []))
-            out[slugify(r[CONF_ROOM_NAME])] = {"name": r[CONF_ROOM_NAME], "climates": climates, "climate": climates[0] if climates else None, "sensor": r.get(CONF_SENSOR), "ac": r.get(CONF_AC), "ac_power": r.get(CONF_AC_POWER) or ((self.opts.get(CONF_AC_PROFILES) or {}).get(r.get(CONF_AC)) or {}).get(CONF_AC_POWER), "rad_watts": r.get(CONF_RAD_WATTS)}
-        return out
+        """The rooms: one per Home Assistant area that has a thermostat. Rebuilt when areas, devices or entities change."""
+        if self._rooms is None:
+            self._rooms = build_rooms(self.hass, self.opts)
+        return self._rooms
+
+    @callback
+    def _registry_changed(self, _event) -> None:
+        if self._reg_timer is None:
+            self._reg_timer = async_call_later(self.hass, 3, self._registry_settled)
+
+    @callback
+    def _registry_settled(self, _now) -> None:
+        self._reg_timer = None
+        old = self._rooms or {}
+        self._rooms = None
+        new = self.rooms
+        if {k: v["climates"] for k, v in old.items()} != {k: v["climates"] for k, v in new.items()} or any(old[k]["ac"] != new[k]["ac"] for k in old if k in new):
+            self.hass.config_entries.async_schedule_reload(self.entry.entry_id)  # a room appeared or went away: entities and devices follow
+        else:
+            async_dispatcher_send(self.hass, SIGNAL_UPDATE)
 
     @property
     def all_climates(self) -> list[str]:
@@ -345,6 +363,8 @@ class Manager:
             self._unsubs.append(async_track_state_change_event(self.hass, self.energy_sources(), self._energy_changed))
         self._ticks = 0
         self._unsubs.append(async_track_state_change_event(self.hass, [self.boiler], self._boiler_changed))
+        for ev in (ar.EVENT_AREA_REGISTRY_UPDATED, dr.EVENT_DEVICE_REGISTRY_UPDATED, er.EVENT_ENTITY_REGISTRY_UPDATED):
+            self._unsubs.append(self.hass.bus.async_listen(ev, self._registry_changed))
         self._unsubs.append(async_call_later(self.hass, 30, lambda _n: self._pull_meters()))
         self._unsubs.append(async_call_later(self.hass, 5, self._startup_apply))
         self._unsubs.append(async_track_time_interval(self.hass, self._tick, timedelta(minutes=1)))

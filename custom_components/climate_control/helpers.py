@@ -1,13 +1,15 @@
-"""Shared room helpers: area lookup, naming and grouping of new thermostats."""
+"""Shared helpers: rooms are Home Assistant areas, found from where each thermostat is."""
 from __future__ import annotations
 
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.util import slugify
 
-from .const import CONF_AC_UNITS, CONF_CLIMATE, CONF_CLIMATES, CONF_ROOM_NAME, CONF_ROOMS
+from .const import (CONF_AC, CONF_AC_AREAS, CONF_AC_POWER, CONF_AC_PROFILES, CONF_AC_UNITS, CONF_AREA_KEYS, CONF_CLIMATE, CONF_CLIMATES, CONF_RAD_WATTS,
+                    CONF_ROOM_NAME, CONF_ROOMS, CONF_SENSOR, CONF_THERMOSTATS, DOMAIN)
 
 
 def area_id(hass, entity_id: str):
+    """The area an entity is in: its own, else its device's."""
     ent = er.async_get(hass).async_get(entity_id)
     found = ent.area_id if ent else None
     if not found and ent and ent.device_id:
@@ -16,46 +18,79 @@ def area_id(hass, entity_id: str):
     return found
 
 
-def default_name(hass, entity_id: str) -> str:
-    """Name a room after the thermostat's Home Assistant area, else its own name."""
-    found = area_id(hass, entity_id)
-    if found:
-        area = ar.async_get(hass).async_get_area(found)
-        if area:
-            return area.name
-    st = hass.states.get(entity_id)
-    return (st.attributes.get("friendly_name") if st else None) or entity_id
+def thermostats(hass, options) -> list[str]:
+    """Every radiator thermostat: climate entities that are enabled and are not air conditioners or Climate Control's own."""
+    skip = set(options.get(CONF_AC_UNITS) or [])
+    return sorted(e.entity_id for e in er.async_get(hass).entities.values()
+                  if e.domain == "climate" and e.platform != DOMAIN and not e.disabled_by and e.entity_id not in skip)
 
 
-def unique_name(name: str, taken: set[str]) -> str:
-    base, n = name, 2
-    while slugify(name) in taken:
-        name = f"{base} {n}"
-        n += 1
-    return name
+def without_area(hass, options) -> list[str]:
+    return [e for e in thermostats(hass, options) if not area_id(hass, e)]
 
 
-def room_climates(room: dict) -> list[str]:
-    return list(room.get(CONF_CLIMATES) or ([room[CONF_CLIMATE]] if room.get(CONF_CLIMATE) else []))
-
-
-def used_climates(options, skip: str | None = None) -> list[str]:
-    """Entities that cannot be chosen as a room thermostat: those already in another room, and air conditioner units."""
-    return [c for r in options.get(CONF_ROOMS, []) if r[CONF_ROOM_NAME] != skip for c in room_climates(r)] + list(options.get(CONF_AC_UNITS) or [])
-
-
-def pending_rooms(hass, options) -> list[dict]:
-    """Thermostats that are not in a room yet, grouped by Home Assistant area."""
-    rooms = options.get(CONF_ROOMS, [])
-    used = set(used_climates(options))
-    new = sorted(e for e in hass.states.async_entity_ids("climate") if e not in used)
-    groups: dict = {}
-    for e in new:
-        groups.setdefault(area_id(hass, e) or e, []).append(e)
-    taken = {slugify(r[CONF_ROOM_NAME]) for r in rooms}
-    out = []
-    for members in groups.values():
-        name = unique_name(default_name(hass, members[0]), taken)
-        taken.add(slugify(name))
-        out.append({CONF_ROOM_NAME: name, CONF_CLIMATES: members})
+def build_rooms(hass, options) -> dict[str, dict]:
+    """One room per area that has at least one thermostat in it."""
+    keys, tset, ac_areas = options.get(CONF_AREA_KEYS) or {}, options.get(CONF_THERMOSTATS) or {}, options.get(CONF_AC_AREAS) or {}
+    profiles, units, areas = options.get(CONF_AC_PROFILES) or {}, list(options.get(CONF_AC_UNITS) or []), ar.async_get(hass)
+    by_area: dict[str, list[str]] = {}
+    for e in thermostats(hass, options):
+        if a := area_id(hass, e):
+            by_area.setdefault(a, []).append(e)
+    out = {}
+    for a, climates in by_area.items():
+        area = areas.async_get_area(a)
+        if area is None:
+            continue
+        key = keys.get(a) or a
+        sensor = next((t[CONF_SENSOR] for c in climates if (t := tset.get(c) or {}).get(CONF_SENSOR)), None)
+        watts = sum(float(t[CONF_RAD_WATTS]) for c in climates if (t := tset.get(c) or {}).get(CONF_RAD_WATTS)) or None
+        ac = next((u for u in units if area_id(hass, u) == a), None) or ac_areas.get(a)
+        out[key] = {"name": area.name, "area_id": a, "climates": climates, "climate": climates[0], "sensor": sensor, "ac": ac,
+                    "ac_power": (profiles.get(ac) or {}).get(CONF_AC_POWER) if ac else None, "rad_watts": watts}
     return out
+
+
+def set_thermostat_area(hass, entity_id: str, area: str) -> None:
+    """Put a thermostat in an area: its device when it has one (so its other entities follow), else the entity."""
+    ents, devs = er.async_get(hass), dr.async_get(hass)
+    ent = ents.async_get(entity_id)
+    if ent is None:
+        return
+    if ent.device_id and ent.area_id is None:
+        devs.async_update_device(ent.device_id, area_id=area)
+    else:
+        ents.async_update_entity(entity_id, area_id=area)
+
+
+def migrate_options(hass, entry) -> dict | None:
+    """Turn the old list of invented rooms into areas. Returns new options, or None when there is nothing to migrate."""
+    o = dict(entry.options)
+    if CONF_ROOMS not in o:
+        return None
+    devs, ents = dr.async_get(hass), er.async_get(hass)
+    keys, tset, ac_areas, profiles = dict(o.get(CONF_AREA_KEYS) or {}), dict(o.get(CONF_THERMOSTATS) or {}), dict(o.get(CONF_AC_AREAS) or {}), {k: dict(v) for k, v in (o.get(CONF_AC_PROFILES) or {}).items()}
+    for r in o.get(CONF_ROOMS) or []:
+        key = slugify(r[CONF_ROOM_NAME])
+        climates = list(r.get(CONF_CLIMATES) or ([r[CONF_CLIMATE]] if r.get(CONF_CLIMATE) else []))
+        area = next((a for c in climates if (a := area_id(hass, c))), None)
+        if area is None and (dev := devs.async_get_device(identifiers={(DOMAIN, f"{entry.entry_id}_{key}")})):
+            area = dev.area_id  # the room's own device was in an area even though its thermostat was not
+        if area is None:
+            continue  # the thermostat needs an area in Home Assistant; its stored data stays under this key
+        keys[area] = keys.get(area) or key
+        for c in climates:
+            if not area_id(hass, c):
+                set_thermostat_area(hass, c, area)
+        if r.get(CONF_RAD_WATTS) and climates:
+            for c in climates:
+                tset.setdefault(c, {}).setdefault(CONF_RAD_WATTS, round(float(r[CONF_RAD_WATTS]) / len(climates)))
+        if r.get(CONF_SENSOR) and climates:
+            tset.setdefault(climates[0], {}).setdefault(CONF_SENSOR, r[CONF_SENSOR])
+        if r.get(CONF_AC):
+            ac_areas.setdefault(area, r[CONF_AC])
+            if r.get(CONF_AC_POWER):
+                profiles.setdefault(r[CONF_AC], {}).setdefault(CONF_AC_POWER, r[CONF_AC_POWER])
+    o.pop(CONF_ROOMS)
+    o.update({CONF_AREA_KEYS: keys, CONF_THERMOSTATS: tset, CONF_AC_AREAS: ac_areas, CONF_AC_PROFILES: profiles})
+    return o

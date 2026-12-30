@@ -4,11 +4,11 @@ from __future__ import annotations
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import area_registry as ar, entity_registry as er
 
 from .const import *
 from .cost import parse_cop_table, parse_minutes
-from .helpers import pending_rooms, unique_name, used_climates
+from .helpers import set_thermostat_area, without_area
 from homeassistant.util import slugify
 from .schedule import DAYS
 
@@ -23,7 +23,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_get)
     websocket_api.async_register_command(hass, ws_set_steps)
     websocket_api.async_register_command(hass, ws_pending)
-    websocket_api.async_register_command(hass, ws_add_rooms)
+    websocket_api.async_register_command(hass, ws_set_area)
     websocket_api.async_register_command(hass, ws_set_energy)
     websocket_api.async_register_command(hass, ws_boost)
     websocket_api.async_register_command(hass, ws_cancel_hold)
@@ -62,7 +62,7 @@ def ws_get(hass, connection, msg):
         "energy_cfg": {k: {**DEFAULTS, **m.opts}.get(k) for k in ENERGY_KEYS} if m.ac_mode else None,
         "days": DAYS,
         "rooms": [{
-            "key": k, "name": r["name"], "climate": r["climate"], "climates": r["climates"], "sensor": r["sensor"], "steps": m.room_state(k)["steps"],
+            "key": k, "area_id": r["area_id"], "name": r["name"], "climate": r["climate"], "climates": r["climates"], "sensor": r["sensor"], "steps": m.room_state(k)["steps"],
             "ac": r["ac"], "ac_power": r["ac_power"], "cool_steps": m.cool_steps(k), "method": m.room_method(k), "method_entity": ent("sensor", f"{k}_method") if r["ac"] else None,
             "enabled_entity": ent("switch", f"{k}_enabled"),
             "hold_entity": ent("sensor", f"{k}_hold"), "source_entity": ent("select", f"{k}_source") if r["ac"] else None,
@@ -91,38 +91,28 @@ async def ws_set_steps(hass, connection, msg):
 @websocket_api.websocket_command({vol.Required("type"): "climate_control/pending"})
 @callback
 def ws_pending(hass, connection, msg):
+    """Thermostats that are in no area yet, so cannot be a room."""
     m = _manager(hass)
     if m is None:
         connection.send_error(msg["id"], "not_loaded", "Climate Control is not set up")
         return
-    connection.send_result(msg["id"], pending_rooms(hass, m.entry.options))
+    out = []
+    for e in without_area(hass, m.entry.options):
+        st = hass.states.get(e)
+        out.append({"entity_id": e, "name": (st.attributes.get("friendly_name") if st else None) or e})
+    connection.send_result(msg["id"], out)
 
 
 @websocket_api.require_admin
-@websocket_api.websocket_command({vol.Required("type"): "climate_control/add_rooms", vol.Required("rooms"): [{vol.Required("name"): str, vol.Required("climates"): [str]}]})
+@websocket_api.websocket_command({vol.Required("type"): "climate_control/set_area", vol.Required("entity_id"): str, vol.Required("area_id"): str})
 @callback
-def ws_add_rooms(hass, connection, msg):
-    m = _manager(hass)
-    if m is None:
-        connection.send_error(msg["id"], "not_loaded", "Climate Control is not set up")
+def ws_set_area(hass, connection, msg):
+    """Put a thermostat in a Home Assistant area (its device, so the device's other entities go with it)."""
+    if ar.async_get(hass).async_get_area(msg["area_id"]) is None or er.async_get(hass).async_get(msg["entity_id"]) is None:
+        connection.send_error(msg["id"], "not_found", "Unknown area or thermostat")
         return
-    options = dict(m.entry.options)
-    rooms = list(options.get(CONF_ROOMS, []))
-    taken = {slugify(r[CONF_ROOM_NAME]) for r in rooms}
-    used = set(used_climates(options))
-    added = []
-    for r in msg["rooms"]:
-        climates = [c for c in r["climates"] if c not in used and c.startswith("climate.")]
-        if not climates:
-            continue
-        name = unique_name(r["name"].strip() or climates[0], taken)
-        taken.add(slugify(name))
-        used.update(climates)
-        rooms.append({CONF_ROOM_NAME: name, CONF_CLIMATES: climates})
-        added.append(name)
-    if added:
-        hass.config_entries.async_update_entry(m.entry, options={**options, CONF_ROOMS: rooms})
-    connection.send_result(msg["id"], {"added": added})
+    set_thermostat_area(hass, msg["entity_id"], msg["area_id"])
+    connection.send_result(msg["id"], {"ok": True})
 
 
 ENERGY_KEYS = [CONF_GAS_PRICE, CONF_BOILER_EFF, CONF_RATE_DAY, CONF_RATE_NIGHT, CONF_NIGHT_START, CONF_NIGHT_END, CONF_RATE_PEAK, CONF_PEAK_START, CONF_PEAK_END, CONF_BATTERY_MAX_KW, CONF_AC_DRAW_W, CONF_COP_TABLE, CONF_BATTERY, CONF_BATTERY_RT, CONF_BATTERY_RESERVE, CONF_SWAP]
