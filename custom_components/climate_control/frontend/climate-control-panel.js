@@ -36,14 +36,14 @@ const CSS = `
 .tab{font:inherit;background:none;border:none;color:var(--secondary-text-color);padding:8px 12px;cursor:pointer;border-bottom:2px solid transparent}
 .tab.on{color:var(--primary-color);border-bottom-color:var(--primary-color)}
 .wrap{padding:12px;max-width:1500px;margin:0 auto}
-.topgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}.topgrid .card{margin-bottom:0}@media(max-width:560px){.topgrid{grid-template-columns:1fr}}
+.topgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start;max-width:760px;margin:0 auto 12px}.topgrid .card{margin-bottom:0}@media(max-width:560px){.topgrid{grid-template-columns:1fr}}
 .card{background:var(--card-background-color);border-radius:12px;padding:12px 16px;margin-bottom:12px;box-shadow:var(--ha-card-box-shadow,none);border:1px solid var(--divider-color)}
 .card h2{margin:0 0 8px;font-size:16px;font-weight:500}
 .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--divider-color)}
 .row:last-child{border-bottom:none}
 .sub{font-size:12px;color:var(--secondary-text-color)}
 .banner{background:var(--warning-color,#ffa600);color:#000;border-radius:12px;padding:10px 16px;margin-bottom:12px}
-[hidden]{display:none!important}.rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+[hidden]{display:none!important}.rooms{display:flex;flex-wrap:wrap;justify-content:center;gap:12px}.rooms>*{box-sizing:border-box;flex:0 1 240px;min-width:0}
 .room{position:relative}.room .ctl{padding:0}
 .modal{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center}.mbox{background:var(--card-background-color,#1c1c1c);border-radius:12px;padding:14px;width:min(420px,92vw);max-height:90vh;overflow:auto}.dialwrap{position:relative}.dialov{position:absolute;inset:0;z-index:3;cursor:pointer}.lockov{display:none;position:absolute;inset:0;z-index:4;cursor:not-allowed;background:rgba(0,0,0,.0)}
 .locked .lockov{display:block}.locked .ctl{opacity:.5;filter:grayscale(.5)}
