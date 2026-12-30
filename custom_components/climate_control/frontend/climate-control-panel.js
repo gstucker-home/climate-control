@@ -45,6 +45,7 @@ const CSS = `
 .banner{background:var(--warning-color,#ffa600);color:#000;border-radius:12px;padding:10px 16px;margin-bottom:12px}
 [hidden]{display:none!important}.ctlwrap{margin:0 auto;max-width:100%}.rooms{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;box-sizing:border-box;border:1px solid var(--divider-color);border-radius:14px;padding:12px;margin-bottom:12px}.rooms>*{box-sizing:border-box;flex:0 0 230px;min-width:0;margin-bottom:0}
 .room{position:relative}.room .ctl{padding:0}
+.tabsel,.mini{display:none}.mb{font:inherit;font-size:22px;line-height:1;background:none;border:none;color:var(--primary-text-color);cursor:pointer;min-width:44px;min-height:44px}
 .modal{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center}.mbox{background:var(--card-background-color,#1c1c1c);border-radius:12px;padding:14px;width:min(420px,92vw);max-height:90vh;overflow:auto}.dialwrap{position:relative}.dialov{position:absolute;inset:0;z-index:3;cursor:pointer}.lockov{display:none;position:absolute;inset:0;z-index:4;cursor:not-allowed;background:rgba(0,0,0,.0)}
 .locked .lockov{display:block}.locked .ctl{opacity:.5;filter:grayscale(.5)}
 .lk{display:none;position:absolute;top:8px;left:10px;z-index:5}.locked .lk{display:block}
@@ -71,6 +72,19 @@ input[type=number]{width:80px}
 .hdr{display:flex;justify-content:space-between;align-items:center;gap:10px}.hdr h2{margin:0}
 .scroll{overflow:auto}
 .fl{margin:18px 4px 8px;font-size:18px;font-weight:500}
+@media(max-width:600px){
+.top{flex-wrap:nowrap;gap:4px;padding:6px 8px;padding-top:max(6px,env(safe-area-inset-top));padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right))}
+.top h1{font-size:17px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .tab{display:none}.tabsel{display:block;min-height:44px;max-width:44vw;font-size:16px}
+.wrap{padding:8px;padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right));padding-bottom:max(24px,env(safe-area-inset-bottom))}
+.rooms{padding:8px;gap:8px;justify-content:flex-start}.rooms>*{flex:1 1 calc(50% - 4px);max-width:calc(50% - 4px)}
+.mini{display:block;cursor:pointer;text-align:center;padding:6px 2px;-webkit-tap-highlight-color:transparent}.room .ctl{display:none}.mn{font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mt{font-size:34px;font-weight:300;line-height:1.15}.mt span{font-size:14px;margin-left:2px}.ms{font-size:13px;font-weight:500;margin-top:2px}
+.modal{align-items:flex-end}.mbox{width:100vw;max-width:100vw;height:96vh;height:96dvh;max-height:96dvh;border-radius:16px 16px 0 0;box-sizing:border-box}
+.bt{min-height:44px;padding:8px 16px}.sw{width:56px;height:32px;border-radius:16px}.sw:after{top:4px;left:4px;width:24px;height:24px}.sw.on:after{left:28px}
+.chip{min-height:40px}input,select{font-size:16px;min-height:40px}
+.mbox{padding:12px;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+.row{flex-wrap:wrap}
+}
 `;
 
 class ClimateControlPanel extends HTMLElement {
@@ -95,7 +109,7 @@ class ClimateControlPanel extends HTMLElement {
     if (this.tab !== "control") this._view();
     else this._ctl && this._ctl.update();
   }
-  set narrow(v) {} set panel(v) {} set route(v) {}
+  set narrow(v) { v = !!v; if (v !== this._narrow) { this._narrow = v; if (this._data || this._err) this._shell(); } } set panel(v) {} set route(v) {}
 
   async _load() {
     try {
@@ -118,7 +132,7 @@ class ClimateControlPanel extends HTMLElement {
 
   _shell() {
     const tabs = [["control", "Control"], ["schedules", "Schedules"], ["status", "Status"], ["usage", "Usage"], ["graphs", "Graphs"], ["settings", "Settings"]];
-    this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="top"><h1>Climate Control</h1>${tabs.map((t) => `<button class="tab ${this.tab === t[0] ? "on" : ""}" data-act="tab" data-t="${t[0]}">${t[1]}</button>`).join("")}</div><div class="wrap" id="view"></div>`;
+    this.shadowRoot.innerHTML = `<style>${CSS}</style><div class="top">${this._narrow ? `<button class="mb" data-act="menu" title="Open the Home Assistant menu" aria-label="Menu">&#9776;</button>` : ""}<h1>Climate Control</h1><select class="tabsel" data-act="tabsel" aria-label="Page">${tabs.map((t) => `<option value="${t[0]}"${this.tab === t[0] ? " selected" : ""}>${t[1]}</option>`).join("")}</select>${tabs.map((t) => `<button class="tab ${this.tab === t[0] ? "on" : ""}" data-act="tab" data-t="${t[0]}">${t[1]}</button>`).join("")}</div><div class="wrap" id="view"></div>`;
     this._view(true);
   }
 
@@ -171,7 +185,8 @@ class ClimateControlPanel extends HTMLElement {
     const groups = this._floorGroups(d.rooms), widest = Math.max(1, ...groups.map((g) => g.rooms.length));
     const fit = () => {  // the whole block is as wide as the most rooms that fit across, so the top cards and level headings line up with the room cards
       const W = v.clientWidth || 777, cols = Math.max(1, Math.min(widest, Math.floor((W - 26 + 12) / 242)));
-      wrap.style.width = (cols * 230 + (cols - 1) * 12 + 26) + "px";
+      if (W <= 600) { wrap.style.width = "100%"; return; }  // phone: one full-width column
+      wrap.style.width =(cols * 230 + (cols - 1) * 12 + 26) + "px";
     };
     if (this._ctlRO) this._ctlRO.disconnect();
     this._ctlRO = new ResizeObserver(fit); this._ctlRO.observe(v); fit();
@@ -182,11 +197,12 @@ class ClimateControlPanel extends HTMLElement {
     });
     const rooms = d.rooms.map((r) => {
       const el = document.createElement("div"); el.className = "card room"; el.style.padding = "8px";
-      el.innerHTML = `<ha-icon class="lk" icon="mdi:lock"></ha-icon><div class="lockov"></div><div class="ctl"><div class="dialwrap"><div class="dial"></div><div class="dialov" title="Click to change this room"></div></div><div class="others sub" style="padding:4px 8px"></div></div>`;
+      el.innerHTML = `<ha-icon class="lk" icon="mdi:lock"></ha-icon><div class="lockov"></div><div class="mini"></div><div class="ctl"><div class="dialwrap"><div class="dial"></div><div class="dialov" title="Click to change this room"></div></div><div class="others sub" style="padding:4px 8px"></div></div>`;
       grids[r.key].appendChild(el);
       const dial = el.querySelector(".dial");
       // the dial is display only: a click opens the thermostat pop-out, where the change is made
       el.querySelector(".dialov").onclick = () => this._ctl.open(r.key);
+      el.querySelector(".mini").onclick = () => this._ctl.open(r.key);  // phone: the compact tile opens the full-screen room sheet
       const mk = () => { const c = document.createElement("hui-thermostat-card"); c.setConfig({ type: "thermostat", entity: r.climate, name: r.name }); c.hass = this._hass; dial.appendChild(c); el._dial = c; el._dialEnt = r.climate; };
       if (customElements.get("hui-thermostat-card")) mk();
       else Promise.race([customElements.whenDefined("hui-thermostat-card"), new Promise((res) => setTimeout(res, 8000))]).then(() => { if (customElements.get("hui-thermostat-card")) mk(); else dial.innerHTML = `<div class="sub" style="padding:16px">${esc(r.name)}: dial unavailable. Open the thermostat from the Status tab.</div>`; });
@@ -289,6 +305,11 @@ class ClimateControlPanel extends HTMLElement {
           const extra = [heldLine, en ? "" : `${DOT.w} Switched off`].filter(Boolean).join("<br>");
           oth.innerHTML = (acLine ? acLine + coolLine + "<br>" : "") + (extra ? extra + "<br>" : "") + x.r.climates.slice(1).map((c) => { const st = this._st(c), a = st ? st.attributes : {}; return st ? `${esc(a.friendly_name || c)}: ${a.current_temperature ?? "–"} °C → ${a.temperature ?? "–"} °C` : ""; }).join("<br>") + (x.r.sensor && this._ok(x.r.sensor) ? `<br>Room sensor: ${this._st(x.r.sensor).state} °C` : "");
           x.ctl = { srcLine, presetLine, en, want, away, coolOn };
+          const wa = (this._st(want) || {}).attributes || {}, act = wa.hvac_action, over = held || tb || tov;
+          const mstate = away ? "Away" : !en ? "Off" : over ? "Override" : act === "heating" ? "Heating" : act === "cooling" ? "Cooling" : "Idle";
+          const mcol = away || !en ? "var(--disabled-text-color,#888)" : act === "heating" ? "#f2a33a" : act === "cooling" ? "#4e9fe5" : "var(--primary-text-color)";
+          const mini = x.el.querySelector(".mini");
+          if (mini) mini.innerHTML = `<div class="mn">${esc(x.r.name)}</div><div class="mt" style="color:${mcol}">${wa.current_temperature ?? "–"}<span>°C</span></div><div class="sub">Target ${wa.temperature ?? "–"} °C</div><div class="ms" style="color:${mcol}">${mstate}</div>`;
           if (this._dlgKey === x.r.key) this._ctl.fill(x);
           oth.querySelectorAll("button[data-m]").forEach((btn) => btn.onclick = async () => {
             const toCool = btn.dataset.m === "cool";
@@ -784,6 +805,8 @@ class ClimateControlPanel extends HTMLElement {
     const el = e.target.closest("[data-act]"); if (!el) return;
     const a = el.dataset.act, ed = this._edit, day = () => (ed.steps[ed.day] = ed.steps[ed.day] || []);
     if (a === "tab") { this.tab = el.dataset.t; this._pop = null; this._shell(); }
+    else if (a === "menu") this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
+    else if (a === "tabsel") return;
     else if (a === "flag") { await this._toggle(el.dataset.e); setTimeout(() => this._view(), 500); }
     else if (a === "room") { this._pick(el.dataset.k); this._view(); }
     else if (a === "kind") { if (ed.dirty && !confirm("Discard your unsaved changes?")) return; this._edit.kind = el.dataset.k; this._pick(ed.room); this._view(); }
@@ -856,6 +879,7 @@ class ClimateControlPanel extends HTMLElement {
   }
   _change(e) {
     const el = e.target, a = el.dataset.act, ed = this._edit;
+    if (a === "tabsel") { this.tab = el.value; this._pop = null; this._shell(); return; }
     if (el.closest && el.closest("[data-sec],[data-ti],[data-ui]")) { this._sdirty = true; return; }
     if (a === "num") { const n = parseFloat(el.value); if (!isNaN(n)) this._hass.callService("number", "set_value", { entity_id: el.dataset.e, value: n }); }
     else if (a === "sel") this._hass.callService("select", "select_option", { entity_id: el.dataset.e, option: el.value });
