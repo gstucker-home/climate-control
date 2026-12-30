@@ -425,12 +425,14 @@ class ClimateControlPanel extends HTMLElement {
       h += `</div>`;
     }
     const eqRooms = {}; days.forEach((d) => Object.entries(d.room_ac_eq || {}).forEach(([k, v]) => { const t = eqRooms[k] || (eqRooms[k] = { cost: 0, kwh: 0, n: 0 }); t.cost += v.cost; t.kwh += v.kwh; if ((d.room_heat || {})[k] > 0) t.n += 1; }));
-    const eqKeys = Object.keys(eqRooms).filter((k) => heatK[k] > 0).sort((a, b) => (gasOf(heatK[b]) * u.gas_price / 100 - eqRooms[b].cost) - (gasOf(heatK[a]) * u.gas_price / 100 - eqRooms[a].cost));
+    const eqOf = (k) => eqRooms[k] || { cost: 0, kwh: 0, n: 0 }, gasCost = (k) => gasOf(heatK[k] || 0) * u.gas_price / 100;
+    const eqKeys = Object.keys(u.rooms).sort((a, b) => (gasCost(b) - eqOf(b).cost) - (gasCost(a) - eqOf(a).cost));
     if (eqKeys.length) {
       const per = (x, n) => gbp(x / Math.max(n, 1));
-      h += `<div class="card"><h2>If you had air conditioning</h2><div class="sub" style="margin-bottom:4px">What the same heat would cost with an air conditioner in each room, against the gas it used. Per day, averaged over the days the room called for heat.</div>` +
-        eqKeys.map((k) => { const g = gasOf(heatK[k]) * u.gas_price / 100, a = eqRooms[k].cost, n = eqRooms[k].n, sv = g - a;
-          return row(esc(u.rooms[k] || k), `gas ${per(g, n)} · AC ${per(a, n)} · <b style="color:${sv >= 0 ? "var(--success-color,#4caf50)" : "var(--error-color,#db4437)"}">${sv >= 0 ? "save " : "costs "}${per(Math.abs(sv), n)}/day</b>`, `Over ${n} day(s): gas ${gbp(g)}, air conditioner ${gbp(a)} using about ${num(eqRooms[k].kwh, 1)} kWh of electricity.`); }).join("") +
+      h += `<div class="card"><h2>If you had air conditioning</h2><div class="sub" style="margin-bottom:4px">What the same heat would cost with an air conditioner in each room, against the gas it used. Per day, averaged over the days the room called for heat. Every room is listed.</div>` +
+        eqKeys.map((k) => { const g = gasCost(k), a = eqOf(k).cost, n = eqOf(k).n, sv = g - a;
+          if (!(heatK[k] > 0)) return row(esc(u.rooms[k] || k), `<span class="sub">no heat needed in this period</span>`, "This room has not called for heat yet, so there is nothing to compare.");
+          return row(esc(u.rooms[k] || k), `gas ${per(g, n)} · AC ${per(a, n)} · <b style="color:${sv >= 0 ? "var(--success-color,#4caf50)" : "var(--error-color,#db4437)"}">${sv >= 0 ? "save " : "costs "}${per(Math.abs(sv), n)}/day</b>`, `Over ${n} day(s): gas ${gbp(g)}, air conditioner ${gbp(a)} using about ${num(eqOf(k).kwh, 1)} kWh of electricity.`); }).join("") +
         `<div class="sub" style="margin-top:6px">Assumes the efficiency (COP) table, the electricity price in force at the time (day, night, peak or battery) and the outside temperature. The COP table is still a placeholder, so treat this as a guide.</div></div>`;
     }
     const rk = Object.keys(rooms).sort((a, b) => rooms[b] - rooms[a]);
