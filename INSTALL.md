@@ -80,6 +80,14 @@ Download `climate_control-<version>.zip` from the repository's Releases page and
 
 ---
 
+## Part 3b: Energy Advisor (optional, recommended with air conditioning)
+
+If you have an air conditioner, solar panels or a home battery, install **Energy Advisor** the same way as Part 3, using this address:
+
+`https://github.com/gstucker-home/energy-advisor`
+
+Add it in the Marketplace, download it, restart, then go to **Settings, Devices & services, Add integration, Energy Advisor**. It looks for your energy supplier and inverter integrations and offers to use what it finds. Do this before Part 4 so Climate Control sees it. If you skip it, Climate Control asks for your prices itself in Part 4.
+
 ## Part 4: Set up Climate Control
 
 1. Go to **Settings, Devices & services**, click **Add integration**, search for **Climate Control** and pick it.
@@ -87,7 +95,7 @@ Download `climate_control-<version>.zip` from the repository's Releases page and
    - **Boiler switch**: this is the switch that turns your boiler on and off, such as a Shelly relay wired to the boiler's heating-call input. **This is your boiler controller.** Climate Control will switch it on when any room needs heat, and off when none do.
    - **Frost protection temperature**: the temperature rooms are held at when you use Away mode.
    - **Minimum on time, minimum off time, off delay**: leave the defaults unless you know you need to change them. They stop the boiler switching on and off too often.
-3. Click **Submit**. If you chose boiler and air conditioning, setup then asks for your electricity and gas prices (the values shown are only examples, so enter your own tariff), your home battery if you have one, and your air conditioners and their efficiency. Every one of these can be changed later from the gear icon.
+3. Click **Submit**. If you chose boiler and air conditioning, setup then asks for your electricity and gas prices (the values shown are only examples, so enter your own tariff). If Energy Advisor from Part 3b is installed, it asks only for the boiler efficiency, because Energy Advisor supplies the prices, your home battery if you have one, and your air conditioners and their efficiency. Every one of these can be changed later from the gear icon.
 4. **Energy usage sensors (optional):** pick the sensors from your energy supplier's integration (or a smart meter) that report yesterday's gas and electricity use in kWh. Leave them empty if you have none.
 5. **Rooms:** there is nothing to add. Every Home Assistant area that has a thermostat in it is a room. Schedules always start empty and are yours to set.
 6. A box may ask you to **name and assign** the "Climate Control" device. This is only Climate Control's own entry in Home Assistant, so click **Skip and finish**.

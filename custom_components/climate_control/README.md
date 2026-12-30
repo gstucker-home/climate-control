@@ -34,6 +34,15 @@ On the naming step at the end of setup you can click **Skip and finish**.
 
 Away turns every room off and holds each thermostat at the frost temperature. The boiler fires only if a room falls close to the frost temperature. Turning Away off restores the previous settings.
 
+## Energy prices: Energy Advisor (optional)
+
+For the cost-based choice between gas and an air conditioner, Climate Control needs your electricity and gas prices, and, if you have solar or a battery, how much of that power is spare. It can get these two ways:
+
+- **From Energy Advisor (recommended).** [Energy Advisor](https://github.com/gstucker-home/energy-advisor) is a separate, information-only integration that reads your supplier, solar and battery sensors. If it is installed and answering, Climate Control uses it for all energy data and only asks for the boiler efficiency.
+- **From the settings typed here.** With no Energy Advisor, Climate Control uses the tariff, gas price and battery details you type in its own Energy settings, as in version 2. If Energy Advisor is installed but stops answering, it uses the grid price until it answers again.
+
+Nothing else changes: Energy Advisor never switches anything, and Climate Control works without it.
+
 ## Notes
 
 - Climate Control controls the boiler switch you choose. Make sure only one system (this or your old hub) is controlling the boiler at a time.
