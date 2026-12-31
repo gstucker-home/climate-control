@@ -102,12 +102,18 @@ class HoldSensor(CCEntity, SensorEntity):
     @property
     def native_value(self):
         h = self.manager.hold(self.key)
-        return dt_util.parse_datetime(h["until"]) if h else None
+        if h:
+            return dt_util.parse_datetime(h["until"])
+        th = self.manager.room_tholds(self.key)  # a room with several thermostats: the last of their own holds to end
+        return max(dt_util.parse_datetime(t["until"]) for t in th) if th else None
 
     @property
     def extra_state_attributes(self):
         h = self.manager.hold(self.key)
-        return {"temperature": h["temp"]} if h else {}
+        if h:
+            return {"temperature": h["temp"]}
+        th = self.manager.room_tholds(self.key)
+        return {"held": {t["entity"]: t["temp"] for t in th}} if th else {}
 
 
 class DailySensor(CCEntity, SensorEntity):

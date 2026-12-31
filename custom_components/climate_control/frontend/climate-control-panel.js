@@ -99,6 +99,11 @@ class ClimateControlPanel extends HTMLElement {
   set hass(h) {
     this._hass = h;
     if (!this._started) { this._started = true; this._load(); setInterval(() => { if (!this._edit.dirty && !this._sdirty) this._load(); }, 60000); }
+    if (this._data && this._started) {  // reload the room data as soon as a hold starts or ends, instead of waiting for the minute timer
+      const sig = this._data.rooms.map((r) => (h.states[r.hold_entity] || {}).state).join("|");
+      if (this._hsig !== undefined && sig !== this._hsig) this._load();
+      this._hsig = sig;
+    }
     const n = Date.now();
     if (this._ctl) this._ctl.hass(h);
     if (n - this._last < 1500) return;
@@ -197,20 +202,27 @@ class ClimateControlPanel extends HTMLElement {
     });
     const rooms = d.rooms.map((r) => {
       const el = document.createElement("div"); el.className = "card room"; el.style.padding = "8px";
-      el.innerHTML = `<ha-icon class="lk" icon="mdi:lock"></ha-icon><div class="lockov"></div><div class="mini"></div><div class="ctl"><div class="dialwrap"><div class="dial"></div><div class="dialov" title="Click to change this room"></div></div><div class="others sub" style="padding:4px 8px"></div></div>`;
+      el.innerHTML = `<ha-icon class="lk" icon="mdi:lock"></ha-icon><div class="lockov"></div><div class="mini"></div><div class="ctl">${r.climates.length > 1 ? `<div class="mn" style="text-align:center;font-size:16px;padding:4px 0 0">${esc(r.name)}</div>` : ""}<div class="dialwrap"><div class="dial"></div><div class="dialov" title="Click to change this room"></div></div><div class="extras"></div><div class="others sub" style="padding:4px 8px"></div></div>`;
       grids[r.key].appendChild(el);
       const dial = el.querySelector(".dial");
       // the dial is display only: a click opens the thermostat pop-out, where the change is made
       el.querySelector(".dialov").onclick = () => this._ctl.open(r.key);
       el.querySelector(".mini").onclick = () => this._ctl.open(r.key);  // phone: the compact tile opens the full-screen room sheet
-      const mk = () => { const c = document.createElement("hui-thermostat-card"); c.setConfig({ type: "thermostat", entity: r.climate, name: r.name }); c.hass = this._hass; dial.appendChild(c); el._dial = c; el._dialEnt = r.climate; };
+      const nm = (e) => (r.climates.length > 1 ? ((this._st(e) || {}).attributes || {}).friendly_name || e : r.name);  // with several thermostats in a room each dial carries its own name
+      const mk = () => { const c = document.createElement("hui-thermostat-card"); c.setConfig({ type: "thermostat", entity: r.climate, name: nm(r.climate) });
+        const ex = el.querySelector(".extras"); el._extra = [];
+        const zm = r.climates.length > 1 ? Math.max(0.28, 1 / r.climates.length - 0.03) : 1; el._zm = zm;
+        el._fixz = () => { if (el._zm < 1) el.querySelectorAll(".dialwrap").forEach((w) => { const dd = w.querySelector(".dial"); if (dd && dd.offsetHeight) w.style.height = Math.ceil(dd.offsetHeight * el._zm) + "px"; }); };  // scaling does not shrink the layout box, so size each wrapper to its scaled dial
+        if (zm < 1 && window.ResizeObserver) { const ro = new ResizeObserver(el._fixz); el.querySelectorAll(".dial").forEach((d) => ro.observe(d)); setTimeout(el._fixz, 400); setTimeout(el._fixz, 1500); }
+        if (zm < 1) { dial.style.transform = `scale(${zm})`; dial.style.transformOrigin = "top center"; }  // several thermostats: the card stays the same size, so each dial is smaller
+        r.climates.filter((e) => e !== r.climate).forEach((e) => { const w = document.createElement("div"); w.className = "dialwrap xdial"; const dd = document.createElement("div"); dd.className = "dial"; if (zm < 1) { dd.style.transform = `scale(${zm})`; dd.style.transformOrigin = "top center"; } w.appendChild(dd); const ov = document.createElement("div"); ov.className = "dialov"; ov.title = "Click to change this room"; ov.onclick = () => this._ctl.open(r.key); w.appendChild(ov); const k = document.createElement("hui-thermostat-card"); k.setConfig({ type: "thermostat", entity: e, name: nm(e) }); k.hass = this._hass; dd.appendChild(k); ex.appendChild(w); el._extra.push(k); }); c.hass = this._hass; dial.appendChild(c); el._dial = c; el._dialEnt = r.climate; };
       if (customElements.get("hui-thermostat-card")) mk();
       else Promise.race([customElements.whenDefined("hui-thermostat-card"), new Promise((res) => setTimeout(res, 8000))]).then(() => { if (customElements.get("hui-thermostat-card")) mk(); else dial.innerHTML = `<div class="sub" style="padding:16px">${esc(r.name)}: dial unavailable. Open the thermostat from the Status tab.</div>`; });
       return { r, el };
     });
     this._ctl = {
-      hass: (h) => { rooms.forEach((x) => { if (x.el._dial) x.el._dial.hass = h; }); if (this._dlgDial) this._dlgDial.hass = h; },
-      close: () => { const m = this.shadowRoot.getElementById("rmodal"); if (m) m.remove(); this._dlgKey = null; this._dlgDial = null; },
+      hass: (h) => { rooms.forEach((x) => { if (x.el._dial) x.el._dial.hass = h; (x.el._extra || []).forEach((k) => { k.hass = h; }); }); if (this._dlgDial) this._dlgDial.hass = h; (this._dlgX || []).forEach((k) => { k.hass = h; }); },
+      close: () => { const m = this.shadowRoot.getElementById("rmodal"); if (m) m.remove(); this._dlgKey = null; this._dlgDial = null; this._dlgX = []; },
       open: (key) => {
         this._ctl.close();
         const x = rooms.find((q) => q.r.key === key); if (!x) return;
@@ -226,17 +238,20 @@ class ClimateControlPanel extends HTMLElement {
         const c = x.ctl, dialBox = m.querySelector(".mdial");
         if (customElements.get("hui-thermostat-card") && x._dlgEnt !== c.want) {
           dialBox.innerHTML = ""; const card = document.createElement("hui-thermostat-card");
-          card.setConfig({ type: "thermostat", entity: c.want, name: x.r.name }); card.hass = this._hass; dialBox.appendChild(card);
-          this._dlgDial = card; x._dlgEnt = c.want;
+          card.setConfig({ type: "thermostat", entity: c.want, name: x.r.climates.length > 1 ? ((this._st(c.want) || {}).attributes || {}).friendly_name || c.want : x.r.name }); card.hass = this._hass; dialBox.appendChild(card);
+          this._dlgDial = card; x._dlgEnt = c.want; this._dlgX = [];
+          if (x.r.climates.length > 1) x.r.climates.filter((e) => e !== c.want).forEach((e) => { const k = document.createElement("hui-thermostat-card"); k.setConfig({ type: "thermostat", entity: e, name: ((this._st(e) || {}).attributes || {}).friendly_name || e }); k.hass = this._hass; dialBox.appendChild(k); this._dlgX.push(k); });
         }
         if (this.shadowRoot.activeElement && this.shadowRoot.activeElement.tagName === "SELECT") return;  // do not redraw under an open dropdown
         const body = m.querySelector(".mbody");
         body.innerHTML = (c.away ? `<div class="banner">✈ Away mode is on. Changes are locked until Away mode is switched off.</div>` : "") +
-          (x.r.ac && d.cooling_entity ? `<div class="row"><span>Mode<div class="sub">Applies to the whole house. Cooling stops all heating in every room.</div></span><span><button class="bt ${c.coolOn ? "" : "on"}" data-md="heat" title="Normal heating: the heating schedules run, gas or the air conditioner, and nothing cools.">Heating</button> <button class="bt ${c.coolOn ? "on" : ""}" data-md="cool" title="Cooling: no room is heated (radiator valves held at frost) and the air conditioners follow their cooling schedules.">Cooling</button></span></div>` : "") +
+          `<hr style="border:0;border-top:1px solid var(--divider-color,#444);margin:12px 0 8px"><div style="font-weight:600;margin-bottom:4px">Room settings</div>` +
           `<div class="row"><span>Room enabled</span><button class="bt ${c.en ? "on" : ""}" data-act="flag" data-e="${x.r.enabled_entity}">${c.en ? "Enabled" : "Switched off"}</button></div>` +
           (c.srcLine && !c.coolOn ? `<div style="margin:8px 0">${c.srcLine}</div>` : "") +
           `<div style="margin:8px 0">${c.presetLine}</div>` +
-          `<div class="row"><span>Schedule<div class="sub">Open this room's ${c.coolOn ? "cooling" : "heating"} schedule</div></span><button class="bt" data-sched="1">Open schedule</button></div>`;
+          `<div class="row"><span>Schedule<div class="sub">Open this room's ${c.coolOn ? "cooling" : "heating"} schedule</div></span><button class="bt" data-sched="1">Open schedule</button></div>` +
+          (x.r.climates.length > 1 ? `<div class="sub" style="margin-top:6px">These room settings apply to all ${x.r.climates.length} thermostats in this room.</div>` : "") +
+          (x.r.ac && d.cooling_entity ? `<hr style="border:0;border-top:1px solid var(--divider-color,#444);margin:12px 0 8px"><div style="font-weight:600;margin-bottom:4px">House</div><div class="row"><span>Mode<div class="sub">Applies to the whole house. Cooling stops all heating in every room.</div></span><span><button class="bt ${c.coolOn ? "" : "on"}" data-md="heat" title="Normal heating: the heating schedules run, gas or the air conditioner, and nothing cools.">Heating</button> <button class="bt ${c.coolOn ? "on" : ""}" data-md="cool" title="Cooling: no room is heated (radiator valves held at frost) and the air conditioners follow their cooling schedules.">Cooling</button></span></div>` : "");
         body.querySelectorAll("button[data-sched]").forEach((btn) => btn.onclick = () => {
           this._edit.kind = c.coolOn && x.r.ac ? "cool" : "heat"; this._pick(x.r.key); this._ctl.close(); this.tab = "schedules"; this._pop = null; this._shell();
         });
@@ -263,8 +278,8 @@ class ClimateControlPanel extends HTMLElement {
         const cool = !!d.cooling_entity && (this._st(d.cooling_entity) || {}).state === "on";
         const acNames = (act) => away ? [] : d.rooms.filter((r) => r.ac && r.method === (act === "cooling" ? "cool" : "ac") && ((this._st(r.ac) || {}).attributes || {}).hvac_action === act).map((r) => r.name);
         const acRow = (act) => { const n = acNames(act), word = act === "cooling" ? "cooling" : "heating"; return `<div class="row"><span>Air conditioner ${word} call<div class="sub">${n.length ? `Air conditioner ${word}: ` + n.map(esc).join(", ") : `No air conditioner is ${word}.`}</div></span><span>${n.length ? DOT.g + " Running" : DOT.b + " Idle"}</span></div>`; };
-        const modeBtns = d.cooling_entity ? `<div class="row"><span>Mode<div class="sub">Applies to the whole house. Cooling stops all heating in every room.</div></span><span><button class="bt ${cool ? "" : "on"}" data-md="heat" title="Normal heating: the heating schedules run, gas or the air conditioner, and nothing cools.">Heating</button> <button class="bt ${cool ? "on" : ""}" data-md="cool" title="Cooling: no room is heated (radiator valves held at frost) and the air conditioners follow their cooling schedules.">Cooling</button></span></div>` : "";
-        const awayRow = `<div class="row"><span title="Works in both heating and cooling mode: turns every air conditioner off and holds every radiator at the frost temperature, so the boiler only runs to stop the house freezing. Controls are locked until Away mode is switched off.">Away mode<div class="sub">Heating and cooling: air conditioners off, radiators held at frost protection</div></span><button class="sw ${away ? "on" : ""}" data-act="flag" data-e="${d.away_entity}"></button></div>`;
+        const modeBtns = d.cooling_entity ? `<div class="row"><span>Mode<div class="sub">Applies to the whole house. Cooling stops all heating in every room.</div></span><span style="display:flex;flex-direction:column;gap:6px;width:110px;flex:none"><button class="bt ${cool ? "" : "on"}" data-md="heat" title="Normal heating: the heating schedules run, gas or the air conditioner, and nothing cools.">Heating</button> <button class="bt ${cool ? "on" : ""}" data-md="cool" title="Cooling: no room is heated (radiator valves held at frost) and the air conditioners follow their cooling schedules.">Cooling</button></span></div>` : "";
+        const awayRow = `<div class="row"><span title="Works in both heating and cooling mode: turns every air conditioner off and holds every radiator at the frost temperature, so the boiler only runs to stop the house freezing. Controls are locked until Away mode is switched off.">Away mode<div class="sub">Heating and cooling: air conditioners off, radiators held at frost protection</div></span><span style="display:flex;width:110px;flex:none"><button class="bt ${away ? "on" : ""}" style="width:100%" data-act="flag" data-e="${d.away_entity}">${away ? "On" : "Off"}</button></span></div>`;
         top.innerHTML = (np ? `<div class="card" style="border-color:var(--primary-color)"><div class="row"><span>${np} thermostat${np > 1 ? "s are" : " is"} in no area, so not controlled</span><button class="bt on" data-act="tab" data-t="settings">Choose areas</button></div></div>` : "") +
           (away ? `<div class="banner">✈ <b>Away mode is on.</b> ${cool ? "The air conditioners are off and the radiator valves are held at the frost temperature" : `Thermostats are held at the frost temperature (${d.frost} °C) and the boiler only runs for frost protection`}. Controls are locked until Away mode is switched off.</div>` : "") +
           (boilerBad && boiler === "on" && !cool ? `<div class="banner">${DOT.r} <b>The boiler is being called for heat but its switch is unavailable.</b> Home Assistant cannot reach it, so it cannot be switched on. The call is still recorded, and the switch will follow as soon as it is back.</div>` : "") +
@@ -279,8 +294,9 @@ class ClimateControlPanel extends HTMLElement {
         });
         rooms.forEach((x) => {
           x.el.hidden = cool && !x.r.ac;
+          if (x.el._fixz) x.el._fixz();
           const msx = x.r.method_entity ? this._st(x.r.method_entity) : null, want = x.r.ac && (cool || (msx && msx.state === "Air conditioner")) ? x.r.ac : x.r.climate;  // the dial shows whichever device is doing the work
-          if (x.el._dial && x.el._dialEnt !== want) { x.el._dial.setConfig({ type: "thermostat", entity: want, name: x.r.name }); x.el._dialEnt = want; x.el._dial.hass = this._hass; }
+          if (x.el._dial && x.el._dialEnt !== want) { x.el._dial.setConfig({ type: "thermostat", entity: want, name: x.r.climates.length > 1 ? ((this._st(want) || {}).attributes || {}).friendly_name || want : x.r.name }); x.el._dialEnt = want; x.el._dial.hass = this._hass; }
           x.el.classList.toggle("locked", away);
           const en = (this._st(x.r.enabled_entity) || {}).state === "on";
           const oth = x.el.querySelector(".others");
@@ -297,19 +313,22 @@ class ClimateControlPanel extends HTMLElement {
           const tstat = x.r.climates.map((c) => this._st(c)).filter(Boolean).map((st) => st.attributes);
           const tb = tstat.find((a) => /^boost/i.test(a.preset_mode || "") || a.is_boosted), tov = tstat.find((a) => /^override/i.test(a.preset_mode || "") || a.is_override);
           const tbMin = tb ? (Number.isFinite(Number(tb.boost_time_remaining)) ? Number(tb.boost_time_remaining) : Number((/(\d+)\s*m/.exec(tb.preset_mode || "") || [])[1])) : NaN;
-          const hold = held ? `<b>${mins} min left</b> (held at ${hs.attributes.temperature} °C)` : tb ? (Number.isFinite(tbMin) ? `<b>${tbMin} min left</b> (thermostat boost)` : "<b>thermostat boost</b>") : tov ? (x.r.own_until ? `<b>${Math.max(0, Math.ceil((new Date(x.r.own_until) - Date.now()) / 60000))} min left</b>, or until the next schedule change if that comes first (thermostat override)` : "<b>thermostat override</b> (timer starting…)") : "None";
+          const ths = (x.r.tholds || []).filter((t) => new Date(t.until) > Date.now()), thTxt = ths.map((t) => `${esc(((this._st(t.entity) || {}).attributes || {}).friendly_name || t.entity)}: <b>${Math.max(0, Math.ceil((new Date(t.until) - Date.now()) / 60000))} min left</b> (${t.boost ? "boost" : "held"} at ${t.temp} °C)`).join("<br>");
+          const hold = ths.length ? thTxt : held ? `<b>${mins} min left</b> ${hs.attributes.temperature !== undefined ? `(held at ${hs.attributes.temperature} °C)` : ""}` : tb ? (Number.isFinite(tbMin) ? `<b>${tbMin} min left</b> (thermostat boost)` : "<b>thermostat boost</b>") : tov ? (x.r.own_until ? `<b>${Math.max(0, Math.ceil((new Date(x.r.own_until) - Date.now()) / 60000))} min left</b>, or until the next schedule change if that comes first (thermostat override)` : "<b>thermostat override</b> (timer starting…)") : "None";
           const heldLine = en && !away ? `<span class="sub" title="A manual hold, boost or advance set from here or on the thermostat. It lasts for the time shown, or until the next schedule step if that comes first, then the schedule takes over again. Use Preset, Cancel overrides to end it early.">Override:</span> ${hold}` : "";
           const presetLine = `<span class="sub" title="Same choices as the Wiser presets, for any make of thermostat. Boost adds ${d.boost_delta} °C (set under Configure, Manual changes and boost) for the time chosen, then goes back. Advance schedule jumps to the next step now. Cancel overrides returns to the schedule.">Preset:</span> <select class="presel" style="${sty}">${presets.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select>`;
           const ss = x.r.source_entity ? this._st(x.r.source_entity) : null;
           const srcLine = ss && !coolOn ? `<span class="sub" title="Automatic uses whichever of gas or the air conditioner is cheaper. Choose Air conditioner or Gas to force this room, even if it costs more.">Heating source:</span> <select class="srcsel" style="background:var(--card-background-color,#1c1c1c);color:inherit;border:1px solid var(--divider-color,#444);border-radius:6px;padding:4px 6px">${["Automatic", "Air conditioner", "Gas"].map((o) => `<option ${ss.state === o ? "selected" : ""}>${o}</option>`).join("")}</select>` : "";
           const extra = [heldLine, en ? "" : `${DOT.w} Switched off`].filter(Boolean).join("<br>");
-          oth.innerHTML = (acLine ? acLine + coolLine + "<br>" : "") + (extra ? extra + "<br>" : "") + x.r.climates.slice(1).map((c) => { const st = this._st(c), a = st ? st.attributes : {}; return st ? `${esc(a.friendly_name || c)}: ${a.current_temperature ?? "–"} °C → ${a.temperature ?? "–"} °C` : ""; }).join("<br>") + (x.r.sensor && this._ok(x.r.sensor) ? `<br>Room sensor: ${this._st(x.r.sensor).state} °C` : "");
+          oth.innerHTML = (acLine ? acLine + coolLine + "<br>" : "") + (extra ? extra + "<br>" : "") + (x.r.sensor && this._ok(x.r.sensor) ? `<br>Room sensor: ${this._st(x.r.sensor).state} °C` : "");
           x.ctl = { srcLine, presetLine, en, want, away, coolOn };
-          const wa = (this._st(want) || {}).attributes || {}, act = wa.hvac_action, over = held || tb || tov;
+          const wa = (this._st(want) || {}).attributes || {}, act = wa.hvac_action, over = held || tb || tov || ths.length;
           const mstate = away ? "Away" : !en ? "Off" : over ? "Override" : act === "heating" ? "Heating" : act === "cooling" ? "Cooling" : "Idle";
           const mcol = away || !en ? "var(--disabled-text-color,#888)" : act === "heating" ? "#f2a33a" : act === "cooling" ? "#4e9fe5" : "var(--primary-text-color)";
           const mini = x.el.querySelector(".mini");
-          if (mini) mini.innerHTML = `<div class="mn">${esc(x.r.name)}</div><div class="mt" style="color:${mcol}">${wa.current_temperature ?? "–"}<span>°C</span></div><div class="sub">Target ${wa.temperature ?? "–"} °C</div><div class="ms" style="color:${mcol}">${mstate}</div>`;
+          const multi = x.r.climates.length > 1, fn = (e) => ((this._st(e) || {}).attributes || {}).friendly_name || e;
+          const xs = multi ? x.r.climates.filter((e) => e !== want).map((e) => { const a = (this._st(e) || {}).attributes || {}, hc = a.hvac_action === "heating" ? "#f2a33a" : "var(--primary-text-color)"; return `<div style="margin-top:6px;border-top:1px solid var(--divider-color,#444);padding-top:4px"><div class="mn">${esc(fn(e))}</div><div class="mt" style="color:${hc};font-size:26px">${a.current_temperature ?? "–"}<span>°C</span></div><div class="sub">Target ${a.temperature ?? "–"} °C</div></div>`; }).join("") : "";
+          if (mini) mini.innerHTML = `<div class="mn">${esc(multi ? fn(want) : x.r.name)}</div><div class="mt" style="color:${mcol}">${wa.current_temperature ?? "–"}<span>°C</span></div><div class="sub">Target ${wa.temperature ?? "–"} °C</div><div class="ms" style="color:${mcol}">${mstate}</div>${xs}`;
           if (this._dlgKey === x.r.key) this._ctl.fill(x);
           oth.querySelectorAll("button[data-m]").forEach((btn) => btn.onclick = async () => {
             const toCool = btn.dataset.m === "cool";

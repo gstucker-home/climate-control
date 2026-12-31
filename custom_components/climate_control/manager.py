@@ -199,6 +199,48 @@ class Manager:
         h = self.hold(key)
         return h["temp"] if h and self.cooling_mode else self.scheduled_cool(key)
 
+    # per-thermostat holds: in a room with several thermostats, a manual change on one only holds that one
+    def thold(self, ent: str):
+        """The active manual hold of one thermostat ({temp, until, mode, ...}), or None."""
+        h = self.data.get("tholds", {}).get(ent)
+        if not h or self.cooling_mode or h.get("mode") != "heat":
+            return None
+        until = dt_util.parse_datetime(h["until"])
+        return h if until is not None and until > dt_util.utcnow() else None
+
+    def ent_target(self, key: str, ent: str):
+        """What one thermostat aims for: its own hold if it has one, else the room's hold or schedule."""
+        h = self.thold(ent)
+        return h["temp"] if h else self.target_temp(key)
+
+    def room_tholds(self, key: str) -> list:
+        out = []
+        for ent in self.rooms[key]["climates"]:
+            h = self.thold(ent)
+            if h:
+                out.append({"entity": ent, "temp": h["temp"], "until": h["until"], "boost": bool(h.get("boost"))})
+        return out
+
+    def _clear_tholds(self, key: str) -> bool:
+        th, gone = self.data.get("tholds", {}), False
+        for ent in self.rooms[key]["climates"]:
+            gone = th.pop(ent, None) is not None or gone
+        return gone
+
+    async def set_thold(self, key: str, ent: str, temp: float, minutes: float | None = None, boost: bool = False, back=None) -> None:
+        minutes = float(self.opts.get(CONF_HOLD_MINUTES, HOLD_MINUTES)) if minutes is None else minutes
+        if minutes <= 0 or key not in self.rooms or ent not in self.rooms[key]["climates"]:
+            return
+        h = {"temp": float(temp), "until": self._hold_until(key, minutes).isoformat(), "mode": "heat"}
+        if boost:
+            h["boost"] = True
+            if back:
+                h["back"] = back
+        self.data.setdefault("tholds", {})[ent] = h
+        self._save()
+        await self.apply_room(key)
+        self.evaluate_boiler()
+
     def _hold_until(self, key: str, minutes: float):
         """A hold ends at the hold time or at the next schedule step, whichever comes first."""
         now = dt_util.now()
@@ -220,6 +262,8 @@ class Manager:
     async def cancel_hold(self, key: str) -> None:
         if self.data.get("holds", {}).pop(key, None) is not None:
             self._save()
+        if self._clear_tholds(key):
+            self._save()
         await self._end_boost(key)
         if key in self.rooms and not self.room_state(key)["ha"]:  # a room on its own programme: also clear the thermostat's own override or boost
             for ent in self.rooms[key]["climates"]:
@@ -238,6 +282,9 @@ class Manager:
             base = self.scheduled_temp(key)
             if base is None:
                 raise ValueError("This room has no schedule to boost from")
+            if len(self.rooms[key]["climates"]) > 1:
+                await self._boost_each(key, minutes, delta)
+                return
             top = 30.0
             for ent in self.rooms[key]["climates"]:
                 st = self._usable(ent)
@@ -275,6 +322,26 @@ class Manager:
         self._save()
         self.evaluate_boiler()
 
+    async def _boost_each(self, key: str, minutes: float, delta: float) -> None:
+        """Several thermostats in one room: each goes up by the boost amount from its own target, and goes back to what it was doing when the boost ends."""
+        done = 0
+        for ent in self.rooms[key]["climates"]:
+            st = self._usable(ent)
+            cur = self.ent_target(key, ent)
+            if st is None or cur is None:
+                continue
+            prior = self.thold(ent)
+            if prior and prior.get("boost"):
+                back = prior.get("back")  # a second boost counts from what the first one replaced
+                base = back["temp"] if back else self.target_temp(key)
+            else:
+                back, base = ({k: prior[k] for k in ("temp", "until", "mode")} if prior else None), cur
+            top = float(st.attributes.get("max_temp", 30) or 30)
+            await self.set_thold(key, ent, min(base + delta, top), minutes, boost=True, back=back)
+            done += 1
+        if not done:
+            raise ValueError("No thermostat in this room can be boosted right now")
+
     async def advance(self, key: str) -> None:
         """Jump to the next schedule step's temperature now, until the step after it starts (like Wiser's Advance Schedule)."""
         rs = self.room_state(key)
@@ -291,6 +358,7 @@ class Manager:
         if temp is None:
             raise ValueError("The next schedule step has no temperature")
         self.data.setdefault("holds", {})[key] = {"temp": float(temp), "until": dt_util.as_utc(end).isoformat(), "mode": "heat"}
+        self._clear_tholds(key)
         self._save()
         await self.apply_room(key)
         self.evaluate_boiler()
@@ -319,7 +387,16 @@ class Manager:
         gone = [k for k, h in holds.items() if (dt_util.parse_datetime(h["until"]) or dt_util.utcnow()) <= dt_util.utcnow()]
         for k in gone:
             holds.pop(k, None)
-        if gone:
+        th, now, changed = self.data.get("tholds", {}), dt_util.utcnow(), False
+        for ent, h in list(th.items()):
+            if (dt_util.parse_datetime(h["until"]) or now) <= now:
+                back = h.get("back")
+                if back and (dt_util.parse_datetime(back["until"]) or now) > now:
+                    th[ent] = back  # the boost is over: back to the hold it replaced
+                else:
+                    th.pop(ent, None)
+                changed = True
+        if gone or changed:
             self._save()
 
     def source(self, key: str) -> str:
@@ -492,7 +569,7 @@ class Manager:
         elif rs["ha"]:
             if "heat" in modes and st.state != "heat":
                 await self._climate("set_hvac_mode", ent, hvac_mode="heat")
-            temp = self.target_temp(key)
+            temp = self.ent_target(key, ent)
             if temp is not None and st.attributes.get("temperature") != temp:
                 await self._climate("set_temperature", ent, temperature=temp)
         elif force:
@@ -510,6 +587,7 @@ class Manager:
         self.room_state(key)[flag] = value
         if flag == "ha" and not value:
             self.data.get("holds", {}).pop(key, None)
+            self._clear_tholds(key)
         self._save()
         await self.apply_room(key, force=True)
         self.evaluate_boiler()
@@ -773,6 +851,7 @@ class Manager:
             }
             self.data["away"] = True
             self.data["holds"] = {}
+            self.data["tholds"] = {}
             for key, r in self.rooms.items():
                 self.room_state(key)["enabled"] = False
                 for c in r["climates"]:
@@ -855,13 +934,13 @@ class Manager:
         else:
             if method in ("ac", "cool") or self.cooling_mode:
                 return  # the valves are held shut while an air conditioner does the work
-            desired = self.target_temp(key)
+            desired = self.ent_target(key, entity)
         if desired is not None and abs(float(temp) - desired) < 0.05:
             return
-        if key in self._manual:
-            self._manual.pop(key)()
+        if entity in self._manual:
+            self._manual.pop(entity)()
         # wait a moment so several quick presses on a + button become one hold, using the final value
-        self._manual[key] = async_call_later(self.hass, 3, partial(self._manual_due, key, entity))
+        self._manual[entity] = async_call_later(self.hass, 3, partial(self._manual_due, key, entity))
 
     def _maybe_own(self, key: str, entity: str, event, new, old) -> None:
         """A manual change on a thermostat that keeps its own programme: after the hold time, put it back on that programme."""
@@ -943,11 +1022,19 @@ class Manager:
             await self._climate("set_temperature", entity, temperature=prev)
 
     async def _manual_due(self, key: str, entity: str, _now) -> None:
-        self._manual.pop(key, None)
+        self._manual.pop(entity, None)
         st = self._usable(entity)
         temp = st.attributes.get("temperature") if st else None
         if isinstance(temp, (int, float)) and not self.data["away"]:
-            await self.set_hold(key, float(temp))
+            if entity != self.rooms[key]["ac"] and len(self.rooms[key]["climates"]) > 1:
+                sched = self.target_temp(key)
+                if sched is not None and abs(float(temp) - sched) < 0.05:
+                    if self.data.get("tholds", {}).pop(entity, None) is not None:
+                        self._save()  # set back to what the room wants: no hold needed
+                    return
+                await self.set_thold(key, entity, float(temp))  # only this thermostat is held; the others stay on the room schedule
+            else:
+                await self.set_hold(key, float(temp))
 
     async def _guard_due(self, entity: str, _now) -> None:
         await self._guard(entity)

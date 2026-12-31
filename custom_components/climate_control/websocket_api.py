@@ -69,7 +69,7 @@ def ws_get(hass, connection, msg):
         "energy_cfg": {k: {**DEFAULTS, **m.opts}.get(k) for k in ENERGY_KEYS} if m.ac_mode else None,
         "days": DAYS,
         "rooms": [{
-            "key": k, "own_until": (m._own[k]["until"].isoformat() if k in m._own else None), "area_id": r["area_id"], "boiler_call": r["boiler_call"], "name": r["name"], "climate": r["climate"], "climates": r["climates"], "sensor": r["sensor"], "steps": m.room_state(k)["steps"],
+            "key": k, "tholds": m.room_tholds(k), "own_until": (m._own[k]["until"].isoformat() if k in m._own else None), "area_id": r["area_id"], "boiler_call": r["boiler_call"], "name": r["name"], "climate": r["climate"], "climates": r["climates"], "sensor": r["sensor"], "steps": m.room_state(k)["steps"],
             "ac": r["ac"], "ac_power": r["ac_power"], "cool_steps": m.cool_steps(k), "method": m.room_method(k), "method_entity": ent("sensor", f"{k}_method") if r["ac"] else None,
             "enabled_entity": ent("switch", f"{k}_enabled"),
             "hold_entity": ent("sensor", f"{k}_hold"), "source_entity": ent("select", f"{k}_source") if r["ac"] else None,
