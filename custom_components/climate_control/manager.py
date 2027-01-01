@@ -1147,24 +1147,24 @@ class Manager:
         # a background task: the boiler waits (off delay, minimum on time) can last minutes and must not hold up Home Assistant starting
         self._boiler_task = self.hass.async_create_background_task(self._boiler_run(), "climate_control_boiler")
 
-    def _remaining(self, minutes_key: str) -> float:
+    def _remaining(self, key: str) -> float:
         """Seconds left of a minimum time, counted from when the boiler call last changed."""
         since = dt_util.parse_datetime(self.data.get("call_since") or "")
         age = (dt_util.utcnow() - since).total_seconds() if since else 1e9
-        return max(0.0, float(self.opts.get(minutes_key, 0)) * 60 - age)
+        return max(0.0, float(self.opts.get(key, DEFAULTS.get(key, 0))) - age)
 
     async def _boiler_run(self) -> None:
         try:
             if self.demand():
                 if not self._call_on:
-                    await asyncio.sleep(self._remaining(CONF_MIN_OFF))
+                    await asyncio.sleep(max(float(self.opts.get(CONF_ON_DELAY, DEFAULTS[CONF_ON_DELAY])), self._remaining(CONF_MIN_OFF)))  # demand must last the on delay (a flip to "no demand" cancels this task and restarts the count)
                     if self.demand():
                         await self._set_call(True)
                 else:
                     await self._follow()
             else:
                 if self._call_on:
-                    await asyncio.sleep(float(self.opts.get(CONF_OFF_DELAY, 0)) * 60)
+                    await asyncio.sleep(float(self.opts.get(CONF_OFF_DELAY, DEFAULTS[CONF_OFF_DELAY])))
                     if self.demand():
                         return
                     await asyncio.sleep(self._remaining(CONF_MIN_ON))

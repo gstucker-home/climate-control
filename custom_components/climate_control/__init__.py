@@ -28,6 +28,13 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if (migrated := migrate_options(hass, entry)) is not None:  # 2.1.0: rooms are now Home Assistant areas
         hass.config_entries.async_update_entry(entry, options=migrated)
+    old = {"min_on_minutes": "min_on_seconds", "min_off_minutes": "min_off_seconds", "off_delay_minutes": "off_delay_seconds"}
+    if any(k in entry.options for k in old):  # 3.2.0: the boiler delays are in seconds, not minutes
+        o = {k: v for k, v in entry.options.items() if k not in old}
+        for k, n in old.items():
+            if k in entry.options:
+                o[n] = round(float(entry.options[k]) * 60)
+        hass.config_entries.async_update_entry(entry, options=o)
     manager = Manager(hass, entry)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = manager
     await manager.async_start()
@@ -41,7 +48,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if PANEL_URL not in hass.data.get("frontend_panels", {}):
         await panel_custom.async_register_panel(
             hass, webcomponent_name="climate-control-panel", frontend_url_path=PANEL_URL,
-            module_url=f"{STATIC}/climate-control-panel.js?v=89", sidebar_title="Climate Control",
+            module_url=f"{STATIC}/climate-control-panel.js?v=90", sidebar_title="Climate Control",
             sidebar_icon="mdi:home-thermometer", require_admin=False,
         )
     entry.async_on_unload(entry.add_update_listener(_reload))

@@ -53,9 +53,9 @@ def ws_get(hass, connection, msg):
         "demand_entity": ent("binary_sensor", "demand"),
         "frost": m.frost,
         "boiler": m.boiler, "call_on": m.call_on,
-        "min_on": m.opts.get("min_on_minutes"),
-        "min_off": m.opts.get("min_off_minutes"),
-        "off_delay": m.opts.get("off_delay_minutes"),
+        "min_on": m.opts.get("min_on_seconds"),
+        "min_off": m.opts.get("min_off_seconds"),
+        "off_delay": m.opts.get("off_delay_seconds"),
         "entry_id": eid,
         "ac_mode": m.ac_mode, "calling": [m.rooms[k]["name"] for k in m.calling_rooms()] if not m.data["away"] else [],
         "boost_delta": m.opts.get(CONF_BOOST_DELTA, BOOST_DELTA),
@@ -213,7 +213,7 @@ async def ws_usage(hass, connection, msg):
 
 # ---- every setting, editable from the panel's Settings page --------------------------
 NUM_OPTS = {
-    CONF_FROST: (0, 15), CONF_MIN_ON: (0, 30), CONF_MIN_OFF: (0, 30), CONF_OFF_DELAY: (0, 30),
+    CONF_FROST: (0, 15), CONF_ON_DELAY: (0, 600), CONF_MIN_ON: (0, 1800), CONF_MIN_OFF: (0, 1800), CONF_OFF_DELAY: (0, 1800),
     CONF_HEAT_START_GAP: (0, 3), CONF_HEAT_STOP_GAP: (0, 3), CONF_FLOW_TEMP: (30, 90), CONF_FLOW_DROP: (5, 30),
     CONF_HOLD_MINUTES: (0, 720), CONF_BOOST_DELTA: (0.5, 6), CONF_SWAP: (0, 120),
     CONF_BATTERY_MAX_KW: (0, 50), CONF_BATTERY_RT: (50, 100), CONF_BATTERY_RESERVE: (0, 100),

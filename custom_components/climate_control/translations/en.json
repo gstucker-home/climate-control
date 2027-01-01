@@ -7,9 +7,10 @@
         "data": {
           "boiler_switch": "Boiler switch",
           "frost_temp": "Frost protection temperature",
-          "min_on_minutes": "Minimum boiler on time",
-          "min_off_minutes": "Minimum boiler off time",
-          "off_delay_minutes": "Delay before switching off",
+          "on_delay_seconds": "Delay before switching on",
+          "min_on_seconds": "Minimum boiler on time",
+          "min_off_seconds": "Minimum boiler off time",
+          "off_delay_seconds": "Delay before switching off",
           "heating_mode": "Heating type",
           "heat_start_gap": "Start heating when this far below target (°C)",
           "heat_stop_gap": "Stop heating when this far above target (°C)",
@@ -19,9 +20,10 @@
         "data_description": {
           "boiler_switch": "The switch that turns your boiler on and off (for example the Shelly wired to the boiler). Climate Control switches it on when any room needs heat.",
           "frost_temp": "The lowest temperature a room is allowed to fall to. Used by Away mode and while an air conditioner is heating a room, to stop the radiators freezing.",
-          "min_on_minutes": "Once the boiler has been switched on, it stays on for at least this many minutes. Stops it switching on and off in short bursts.",
-          "min_off_minutes": "Once the boiler has been switched off, it stays off for at least this many minutes before it can switch on again.",
-          "off_delay_minutes": "When no room needs heat any more, wait this many minutes before switching the boiler off.",
+          "on_delay_seconds": "A room must keep asking for heat for this many seconds before the boiler is switched on. Filters out short false heating reports.",
+          "min_on_seconds": "Once the boiler has been switched on, it stays on for at least this many seconds. Stops it switching on and off in short bursts.",
+          "min_off_seconds": "Once the boiler has been switched off, it stays off for at least this many seconds before it can switch on again.",
+          "off_delay_seconds": "When no room needs heat any more, wait this many seconds before switching the boiler off.",
           "heating_mode": "Boiler only: rooms are heated by the boiler. Boiler and air conditioning: Climate Control also uses air conditioners and picks whichever is cheaper to heat each room.",
           "heat_start_gap": "A room only calls the boiler once it is at least this many degrees below its target, so it does not fire up for 0.1 °C. Once calling, it carries on until it reaches the stop point. 0 means any shortfall calls for heat.",
           "heat_stop_gap": "Once a room is calling for heat, it keeps calling until it is this many degrees above its target. 0 means it stops when the target is reached. A small value like 0.2 gives the boiler longer, less frequent runs.",
@@ -86,7 +88,7 @@
         "data_description": {
           "ac_units": "All your air conditioners, from any rooms. They are kept separate from the radiator thermostats and never switch the boiler on.",
           "outside_sensor": "A sensor or weather entity giving the outside temperature. The air conditioners' efficiency depends on it. A weather service works, or the air conditioner's own outdoor temperature.",
-          "swap_minutes": "After switching between gas and the air conditioner, wait at least this many minutes before switching back, so it does not flip back and forth."
+          "swap_minutes": "After switching between gas and the air conditioner, wait at least this many seconds before switching back, so it does not flip back and forth."
         }
       },
       "ac_unit_details": {
@@ -143,9 +145,10 @@
         "data": {
           "boiler_switch": "Boiler switch",
           "frost_temp": "Frost protection temperature",
-          "min_on_minutes": "Minimum boiler on time",
-          "min_off_minutes": "Minimum boiler off time",
-          "off_delay_minutes": "Delay before switching off",
+          "on_delay_seconds": "Delay before switching on",
+          "min_on_seconds": "Minimum boiler on time",
+          "min_off_seconds": "Minimum boiler off time",
+          "off_delay_seconds": "Delay before switching off",
           "heating_mode": "Heating type",
           "heat_start_gap": "Start heating when this far below target (°C)",
           "heat_stop_gap": "Stop heating when this far above target (°C)",
@@ -155,9 +158,10 @@
         "data_description": {
           "boiler_switch": "The switch that turns your boiler on and off (for example the Shelly wired to the boiler). Climate Control switches it on when any room needs heat.",
           "frost_temp": "The lowest temperature a room is allowed to fall to. Used by Away mode and while an air conditioner is heating a room, to stop the radiators freezing.",
-          "min_on_minutes": "Once the boiler has been switched on, it stays on for at least this many minutes. Stops it switching on and off in short bursts.",
-          "min_off_minutes": "Once the boiler has been switched off, it stays off for at least this many minutes before it can switch on again.",
-          "off_delay_minutes": "When no room needs heat any more, wait this many minutes before switching the boiler off.",
+          "on_delay_seconds": "A room must keep asking for heat for this many seconds before the boiler is switched on. Filters out short false heating reports.",
+          "min_on_seconds": "Once the boiler has been switched on, it stays on for at least this many seconds. Stops it switching on and off in short bursts.",
+          "min_off_seconds": "Once the boiler has been switched off, it stays off for at least this many seconds before it can switch on again.",
+          "off_delay_seconds": "When no room needs heat any more, wait this many seconds before switching the boiler off.",
           "heating_mode": "Boiler only: rooms are heated by the boiler. Boiler and air conditioning: Climate Control also uses air conditioners and picks whichever is cheaper to heat each room.",
           "heat_start_gap": "A room only calls the boiler once it is at least this many degrees below its target, so it does not fire up for 0.1 °C. Once calling, it carries on until it reaches the stop point. 0 means any shortfall calls for heat.",
           "heat_stop_gap": "Once a room is calling for heat, it keeps calling until it is this many degrees above its target. 0 means it stops when the target is reached. A small value like 0.2 gives the boiler longer, less frequent runs.",
@@ -222,7 +226,7 @@
         "data_description": {
           "ac_units": "All your air conditioners, from any rooms. They are kept separate from the radiator thermostats and never switch the boiler on.",
           "outside_sensor": "A sensor or weather entity giving the outside temperature. The air conditioners' efficiency depends on it. A weather service works, or the air conditioner's own outdoor temperature.",
-          "swap_minutes": "After switching between gas and the air conditioner, wait at least this many minutes before switching back, so it does not flip back and forth."
+          "swap_minutes": "After switching between gas and the air conditioner, wait at least this many seconds before switching back, so it does not flip back and forth."
         }
       },
       "ac_unit_details": {

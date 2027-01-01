@@ -12,7 +12,7 @@ Climate Control uses what Home Assistant already knows. Set this up first.
 
 ### 1. Add your thermostats or radiator valves
 
-Add them the normal way for their brand (Zigbee, Wiser, Tado, Sonoff and so on). Each one must show up in Home Assistant as a **thermostat** (a "climate" entity, with a target temperature). Check in **Settings, Devices & services, Entities**: search for `climate.`
+Add them the normal way for their brand (Zigbee through Zigbee2MQTT or ZHA, Wiser, Tado, Sonoff and so on). Each one must show up in Home Assistant as a **thermostat** (a "climate" entity, with a target temperature). Check in **Settings, Devices & services, Entities**: search for `climate.`
 
 ### 2. Make your rooms (areas)
 
@@ -50,7 +50,7 @@ Climate Control needs one switch to turn your boiler on and off. This is your **
 2. Click **Create helper**, then **Template**, then **Switch**.
 3. Name it `Boiler (simulated)` and click **Submit**.
 
-You can then choose it as the boiler switch in Part 4. To change to a real switch later, click the **gear icon** on the Climate Control entry (Settings, Devices & services, Climate Control) and choose **Boiler settings**.
+You can then choose it as the boiler switch in Part 4. To change to a real switch later, open **Climate Control** in the sidebar, go to the **Settings** tab and change **Boiler switch** in the Boiler section.
 
 ---
 
@@ -95,7 +95,7 @@ Add it in the Marketplace, download it, restart, then go to **Settings, Devices 
    - **Boiler switch**: this is the switch that turns your boiler on and off, such as a Shelly relay wired to the boiler's heating-call input. **This is your boiler controller.** Climate Control will switch it on when any room needs heat, and off when none do.
    - **Frost protection temperature**: the temperature rooms are held at when you use Away mode.
    - **Minimum on time, minimum off time, off delay**: leave the defaults unless you know you need to change them. They stop the boiler switching on and off too often.
-3. Click **Submit**. If you chose boiler and air conditioning, setup then asks for your electricity and gas prices (the values shown are only examples, so enter your own tariff). If Energy Advisor from Part 3b is installed, it asks only for the boiler efficiency, because Energy Advisor supplies the prices, your home battery if you have one, and your air conditioners and their efficiency. Every one of these can be changed later from the gear icon.
+3. Click **Submit**. If you chose boiler and air conditioning, setup then asks for your electricity and gas prices (the values shown are only examples, so enter your own tariff). If Energy Advisor from Part 3b is installed, it asks only for the boiler efficiency, because Energy Advisor supplies the prices, your home battery if you have one, and your air conditioners and their efficiency. Every one of these can be changed later on the **Settings** tab of the Climate Control panel.
 4. **Energy usage sensors (optional):** pick the sensors from your energy supplier's integration (or a smart meter) that report yesterday's gas and electricity use in kWh. Leave them empty if you have none.
 5. **Rooms:** there is nothing to add. Every Home Assistant area that has a thermostat in it is a room. Schedules always start empty and are yours to set.
 6. A box may ask you to **name and assign** the "Climate Control" device. This is only Climate Control's own entry in Home Assistant, so click **Skip and finish**.
@@ -106,11 +106,12 @@ Add it in the Marketplace, download it, restart, then go to **Settings, Devices 
 
 Rooms come from your Home Assistant areas (Part 1), so there is no list to build. If a thermostat is missing from the Control tab, it is not in an area yet: the Settings tab lists such thermostats and lets you choose an area for each.
 
-1. Go to **Settings, Devices & services**, then **Climate Control**.
-2. Click the **gear icon** on the Climate Control entry. (There is no button called "Configure".)
-3. Choose **Radiator thermostats** to set a radiator size (used for the gas estimate; a room with several radiators adds them up), or an optional room temperature sensor, for one thermostat at a time.
-4. To move a thermostat to another room, change its area in Home Assistant. Climate Control follows.
-5. Some valves (such as the Sonoff TRVZB) can use a separate room temperature sensor: set it on that thermostat under **Radiator thermostats**.
+1. Open **Climate Control** in the sidebar and go to the **Settings** tab.
+2. In the **Radiator thermostats** section, a table lists every thermostat. For each one you can set the radiator's output in watts (used for the gas estimate; a room with several thermostats adds them up), an optional room temperature sensor, and whether it **counts towards boiler calls**. Press that section's **Save**.
+3. To move a thermostat to another room, change its area in Home Assistant. Climate Control follows within a few seconds.
+4. Some valves (such as the Sonoff TRVZB) can use a separate room temperature sensor: set it on that thermostat in the same table.
+
+(The gear icon on the Climate Control entry in Settings, Devices & services still opens the same settings as a menu, but the panel's Settings tab is the main place.)
 
 ---
 
@@ -118,35 +119,39 @@ Rooms come from your Home Assistant areas (Part 1), so there is no list to build
 
 Open **Climate Control** in the sidebar. It has these tabs:
 
-- **Control**: a dial for each room, grouped by floor. The **Enabled** button turns a room on or off. The **Away mode** switch at the top holds every room at the frost temperature.
+- **Control**: a card for each room, grouped by floor, titled with the room's area name. A room with several thermostats shows one small dial for each. The **Enabled** button turns a room on or off. The **Away mode** switch at the top holds every room at the frost temperature. Click a room for its pop-out: Boost, Advance, Cancel overrides, and the room's settings. On a phone the same tab shows compact tiles and a near-full-screen pop-out.
 - **Schedules**: pick a room, then add temperature steps for each day. Each step runs until the next one. You can copy a schedule to other rooms. A schedule only controls a room once its **Use HA schedule** switch is on.
 - **Usage** and **Graphs**: see below.
 - **Status**: temperature, target, mode, battery and signal for every room. Click a room name for its settings.
-- **Settings**: the boiler settings, and a **Rescan** button.
+- **Settings**: every setting, in sections that each have their own **Save**: Boiler, Manual changes (override hold time and boost), Radiator thermostats, Gas and electricity meters, and, with air conditioning, Air conditioning, one card per air conditioner, energy prices and Home battery. It also lists thermostats that are in no area, with a **Rescan** button and an area picker for each.
+
+### Manual changes
+
+Change a room's temperature by hand and it is kept for the **Manual override hold time** (30 minutes by default, set in Settings) or until the room's next schedule step, whichever comes first. In a room with several thermostats, a change on one thermostat holds only that one. **Boost** adds the set number of degrees for the set time. **Cancel overrides** clears all of a room's holds.
 
 ### Usage and Graphs
 
 - **Usage**: boiler hours, starts and average run, every boiler call with the room temperatures at the start and end and any overrun, estimated heat and gas per room, and (with air conditioners) their electricity, cost and saving against gas. For the gas figures, enter each radiator's **output (W)** under Radiator thermostats, and set the boiler flow temperature and efficiency in Settings.
 - **Graphs**: a bar chart of every room for Today, 7 days or Month (gas kWh, gas cost, hours called, or gas against air conditioner cost). **Example data** shows what it will look like before you have history.
 - Daily totals are also available as Home Assistant sensors (boiler on-time, starts, gas estimate, per-room gas, air conditioner electricity, cost and saving) for your own dashboards.
-- Optional: give Climate Control your energy supplier's previous-day gas and electricity sensors (Configure, Energy usage sensors) and it learns how much gas each boiler hour uses.
+- Optional: give Climate Control your energy supplier's previous-day gas and electricity sensors (Settings tab, Gas and electricity meters) and it learns how much gas each boiler hour uses. With Energy Advisor installed, it takes these from there.
 
 ### Air conditioning (optional)
 
-If a room has an air conditioner, turn on **Air conditioning** in the options menu and put the air conditioner in the same Home Assistant area as the room it heats (Climate Control finds it by its area). Each air conditioner's details step (COP and typical draw) also takes an optional power sensor, such as a Shelly EM channel, so the measured watts replace the typical draw. Set your electricity and gas prices in **Electricity and gas prices**. Climate Control then picks the cheapest of gas or the air conditioner for each room, can run the whole house in **Cooling** mode, and shows the Heating source for each room (Automatic, Air conditioner or Gas). Change a temperature by hand and it is held until the next schedule step; the room's pop-out also has Boost and Cancel overrides for every room.
+If a room has an air conditioner, set **Heating** to boiler plus air conditioners in the Boiler section of the **Settings** tab, then tick the air conditioner in the **Air conditioning** section. Put the air conditioner in the same Home Assistant area as the room it heats (Climate Control finds it by its area). Choose an **Outside temperature** sensor or weather entity there too. Each air conditioner has its own card with a COP table (efficiency by outside temperature), its typical draw and an optional power sensor, such as a Shelly EM channel, so the measured watts replace the typical draw. Set your electricity and gas prices in the energy section (or let Energy Advisor supply them). Climate Control then picks the cheapest of gas or the air conditioner for each room, can run the whole house in **Cooling** mode, and shows the Heating source for each room (Automatic, Air conditioner or Gas). The room's pop-out has Boost and Cancel overrides for every room.
 
 ### Adding a thermostat later
 
 1. Add the new thermostat to Home Assistant and give it an area (Part 1).
-2. Open **Climate Control**, then the **Settings** tab, and click **Rescan**.
-3. The new thermostat joins the room (area) it is in. If it is in no area, it is listed on the Settings tab: choose its area there.
+2. It joins the room (area) it is in within a few seconds. If it is in no area, it is listed on the **Settings** tab: choose its area there, or click **Rescan** after you have set one in Home Assistant.
 
 ---
 
 ## If something goes wrong
 
 - **Cannot find "Climate Control" in the Marketplace:** search for `gstucker`, not "Climate Control".
-- **A room is missing:** its thermostat has no area, or it is not a "climate" entity. Fix it in Part 1, then press **Rescan**.
-- **The boiler does not fire:** check the boiler switch under **Boiler settings**, and that at least one room is calling for heat (Status tab, Action row).
+- **A room is missing:** its thermostat has no area, or it is not a "climate" entity. Fix it in Part 1; the Settings tab lists thermostats with no area, and **Rescan** reloads the list.
+- **The boiler does not fire:** check the **Boiler switch** in the Boiler section of the Settings tab, and that at least one room is calling for heat (Status tab, Action row). An orange banner on the Control tab means the boiler switch is unavailable while a call is on.
+- **The panel looks old after an update:** reload the browser page. Python changes need a full Home Assistant restart.
 
 Please report problems at https://github.com/gstucker-home/climate-control/issues

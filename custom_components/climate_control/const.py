@@ -2,9 +2,10 @@
 DOMAIN = "climate_control"
 CONF_BOILER = "boiler_switch"
 CONF_FROST = "frost_temp"
-CONF_MIN_ON = "min_on_minutes"
-CONF_MIN_OFF = "min_off_minutes"
-CONF_OFF_DELAY = "off_delay_minutes"
+CONF_ON_DELAY = "on_delay_seconds"  # a room must keep asking for heat this long before the boiler is called
+CONF_MIN_ON = "min_on_seconds"
+CONF_MIN_OFF = "min_off_seconds"
+CONF_OFF_DELAY = "off_delay_seconds"
 CONF_HEAT_START_GAP = "heat_start_gap"  # degrees below target before a room may call the boiler
 CONF_HEAT_STOP_GAP = "heat_stop_gap"    # degrees above target before it stops calling
 CONF_ROOMS = "rooms"  # before 2.1.0 only: rooms are now Home Assistant areas, and this list is migrated away
@@ -55,7 +56,7 @@ SWAP_MINUTES = 15           # default minimum time between switching heating met
 CONF_SWAP = "swap_minutes"
 DEFAULT_COP_TABLE = "7: 4.5, 2: 3.8, -2: 3.3, -7: 2.8"
 DEFAULTS = {
-    CONF_FROST: 7.0, CONF_MIN_ON: 3, CONF_MIN_OFF: 1, CONF_OFF_DELAY: 1, CONF_HEAT_START_GAP: 0.0, CONF_HEAT_STOP_GAP: 0.0, CONF_FLOW_TEMP: 74.0, CONF_FLOW_DROP: 20.0,
+    CONF_FROST: 7.0, CONF_ON_DELAY: 30, CONF_MIN_ON: 180, CONF_MIN_OFF: 60, CONF_OFF_DELAY: 60, CONF_HEAT_START_GAP: 0.0, CONF_HEAT_STOP_GAP: 0.0, CONF_FLOW_TEMP: 74.0, CONF_FLOW_DROP: 20.0,
     CONF_MODE: MODE_COMBI,
     CONF_GAS_PRICE: 7.0, CONF_BOILER_EFF: 80, CONF_RATE_DAY: 28.0, CONF_RATE_NIGHT: 12.0,
     CONF_NIGHT_START: "00:30:00", CONF_NIGHT_END: "07:30:00", CONF_RATE_PEAK: 0.0, CONF_BATTERY_MAX_KW: 0.0, CONF_AC_DRAW_W: 1000, CONF_PEAK_START: "16:00:00", CONF_PEAK_END: "19:00:00", CONF_COP_TABLE: DEFAULT_COP_TABLE,
