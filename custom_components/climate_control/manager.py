@@ -18,7 +18,7 @@ from homeassistant.util import dt as dt_util, slugify
 
 from . import cost, energy, usage
 from .const import *
-from .helpers import build_rooms
+from .helpers import area_id, build_rooms
 from .schedule import DAYS, active_temp, clean_steps, next_change
 
 _LOGGER = logging.getLogger(__name__)
@@ -44,6 +44,8 @@ class Manager:
         self._adopting: set = set()
         self._own: dict = {}  # timers that end a manual change on a thermostat running its own programme
         self._choices: dict = {}  # per air conditioner: (current choice, when it last changed)
+        self._dem_ent: dict = {}  # per thermostat: the heating-demand percentage sensor of its device, or None
+        self._lead: dict = {}  # per room led by its room sensor: True while the sensor says the room is below target (the room wants heat)
 
     # ---- configuration -------------------------------------------------
     @property
@@ -67,6 +69,7 @@ class Manager:
         self._reg_timer = None
         old = self._rooms or {}
         self._rooms = None
+        self._dem_ent = {}
         new = self.rooms
         if {k: v["climates"] for k, v in old.items()} != {k: v["climates"] for k, v in new.items()} or any(old[k]["ac"] != new[k]["ac"] for k in old if k in new):
             self.hass.config_entries.async_schedule_reload(self.entry.entry_id)  # a room appeared or went away: entities and devices follow
@@ -209,9 +212,68 @@ class Manager:
         return h if until is not None and until > dt_util.utcnow() else None
 
     def ent_target(self, key: str, ent: str):
-        """What one thermostat aims for: its own hold if it has one, else the room's hold or schedule."""
-        h = self.thold(ent)
+        """What one thermostat aims for: its own hold if it has one, else the room's hold or schedule (a room led by its sensor has one target)."""
+        h = None if self.room_led(key) else self.thold(ent)
         return h["temp"] if h else self.target_temp(key)
+
+    # ---- rooms led by their room sensor ---------------------------------------
+    def _room_reading(self, key: str):
+        """The room sensor's temperature, or None when it is missing, unavailable or has been silent for over two hours."""
+        sensor = self.rooms[key]["sensor"] if key in self.rooms else None
+        st = self._usable(sensor) if sensor else None
+        if st is None:
+            return None
+        seen = max(st.last_updated, getattr(st, "last_reported", None) or st.last_updated)
+        if (dt_util.utcnow() - seen).total_seconds() > LEAD_STALE_SECONDS:
+            return None
+        try:
+            return round(float(st.state) + self.rooms[key].get("sensor_offset", 0.0), 2)  # the correction set for this sensor
+        except ValueError:
+            return None
+
+    def room_led(self, key: str) -> bool:
+        """True when the room sensor is the authority: the room follows Climate Control's schedule (Use HA schedule on), heats by radiators and the sensor has a fresh reading.
+        Then the sensor, not each valve, decides whether the room wants heat, and the valves are told what to do."""
+        if key not in self.rooms or not self.rooms[key]["sensor"] or self.data["away"] or self.cooling_mode:
+            return False
+        rs = self.room_state(key)
+        if not rs["enabled"] or not rs["ha"] or self.room_method(key) in ("ac", "cool"):
+            return False
+        return self._room_reading(key) is not None
+
+    def room_wants_heat(self, key: str) -> bool:
+        """The room's own heat call from its sensor: starts below target, stops at target (plus the stop gap)."""
+        cur, tgt = self._room_reading(key), self.target_temp(key)
+        if cur is None or tgt is None:
+            self._lead.pop(key, None)
+            return False
+        start, stop = float(self.opts.get(CONF_HEAT_START_GAP, 0.0)), float(self.opts.get(CONF_HEAT_STOP_GAP, 0.0))
+        below = round(tgt - cur, 2)  # rounded: 17 - 16.8 must count as 0.2, not 0.1999...
+        wants = below > -stop if self._lead.get(key) else below >= max(start, 0.05)
+        self._lead[key] = wants
+        return wants
+
+    def _sync_lead(self, key: str) -> None:
+        if self.room_led(key):
+            self.room_wants_heat(key)
+        else:
+            self._lead.pop(key, None)
+
+    def cmd_temp(self, key: str, ent: str):
+        """The target sent to a valve: always the room's real target (the dial shows what the room is aiming for)."""
+        return self.ent_target(key, ent)
+
+    async def _lead_refresh(self) -> None:
+        """The room sensor changed: if a room's heat call flipped, tell its valves and the boiler now."""
+        for key in self.rooms:
+            if self.room_led(key):
+                was = bool(self._lead.get(key))
+                if self.room_wants_heat(key) != was:
+                    await self.apply_room(key)
+            else:
+                self._lead.pop(key, None)
+        async_dispatcher_send(self.hass, SIGNAL_UPDATE)
+        self.evaluate_boiler()
 
     def room_tholds(self, key: str) -> list:
         out = []
@@ -282,7 +344,7 @@ class Manager:
             base = self.scheduled_temp(key)
             if base is None:
                 raise ValueError("This room has no schedule to boost from")
-            if len(self.rooms[key]["climates"]) > 1:
+            if len(self.rooms[key]["climates"]) > 1 and not self.room_led(key):
                 await self._boost_each(key, minutes, delta)
                 return
             top = 30.0
@@ -429,6 +491,7 @@ class Manager:
         saved = await self._store.async_load()
         if saved:
             self.data.update(saved)
+            self.data.pop("comp", None)  # the reading-compensation tables of 3.3.0 are no longer kept
         for key in self.rooms:
             self.room_state(key)
         if "call_on" in self.data:
@@ -504,6 +567,7 @@ class Manager:
     async def apply_room(self, key: str, force: bool = False) -> None:
         if self.data["away"] or key not in self.rooms:
             return
+        self._sync_lead(key)
         rs = self.room_state(key)
         method = self.room_method(key)
         shut = self.cooling_mode and self.room_state(key)["enabled"] and self.room_state(key)["ha"]
@@ -569,7 +633,7 @@ class Manager:
         elif rs["ha"]:
             if "heat" in modes and st.state != "heat":
                 await self._climate("set_hvac_mode", ent, hvac_mode="heat")
-            temp = self.ent_target(key, ent)
+            temp = self.cmd_temp(key, ent)
             if temp is not None and st.attributes.get("temperature") != temp:
                 await self._climate("set_temperature", ent, temperature=temp)
         elif force:
@@ -935,6 +999,8 @@ class Manager:
             if method in ("ac", "cool") or self.cooling_mode:
                 return  # the valves are held shut while an air conditioner does the work
             desired = self.ent_target(key, entity)
+            if self.room_led(key) and abs(float(temp) - self.cmd_temp(key, entity)) < 0.05:
+                return  # what Climate Control itself sent to the valve
         if desired is not None and abs(float(temp) - desired) < 0.05:
             return
         if entity in self._manual:
@@ -1026,7 +1092,9 @@ class Manager:
         st = self._usable(entity)
         temp = st.attributes.get("temperature") if st else None
         if isinstance(temp, (int, float)) and not self.data["away"]:
-            if entity != self.rooms[key]["ac"] and len(self.rooms[key]["climates"]) > 1:
+            if self.room_led(key) and abs(float(temp) - self.cmd_temp(key, entity)) < 0.05:
+                return  # what Climate Control itself sent to the valve
+            if entity != self.rooms[key]["ac"] and len(self.rooms[key]["climates"]) > 1 and not self.room_led(key):
                 sched = self.target_temp(key)
                 if sched is not None and abs(float(temp) - sched) < 0.05:
                     if self.data.get("tholds", {}).pop(entity, None) is not None:
@@ -1050,42 +1118,64 @@ class Manager:
 
     # ---- room temperature source for valves -----------------------------
     def _external_entities(self, climate: str):
+        """The entities that feed a room reading to a valve: (mode entity, number entity), or (None, None) when the valve has none.
+
+        Two layouts: a switch "...external_temperature_sensor" with a number "...external_temperature_sensor_value",
+        or (Zigbee2MQTT SONOFF valves) a select "...temperature_sensor_select" (local_temperature / remote_temperature)
+        with a number "...external_temperature_input"."""
         reg = er.async_get(self.hass)
         ent = reg.async_get(climate)
-        sw = num = None
+        mode = num = None
         if ent and ent.device_id:
             for e in er.async_entries_for_device(reg, ent.device_id):
-                if e.domain == "switch" and e.entity_id.endswith("external_temperature_sensor"):
-                    sw = e.entity_id
-                elif e.domain == "number" and "external_temperature_sensor_value" in e.entity_id:
-                    num = e.entity_id
-        return sw, num
+                eid = e.entity_id
+                if e.domain == "switch" and eid.endswith("external_temperature_sensor"):
+                    mode = eid
+                elif e.domain == "select" and eid.endswith("temperature_sensor_select"):
+                    mode = eid
+                elif e.domain == "number" and ("external_temperature_sensor_value" in eid or eid.endswith("external_temperature_input")):
+                    num = eid
+        return mode, num
+
+    async def _set_external_mode(self, mode: str, on: bool) -> None:
+        """Switch a valve between its own reading and the room reading we send it."""
+        st = self.hass.states.get(mode)
+        if st is None or st.state in BAD:
+            return
+        if mode.startswith("select."):
+            want = "remote_temperature" if on else "local_temperature"
+            if st.state != want and want in (st.attributes.get("options") or [want]):
+                await self.hass.services.async_call("select", "select_option", {"entity_id": mode, "option": want})
+        elif st.state != ("on" if on else "off"):
+            await self.hass.services.async_call("switch", "turn_on" if on else "turn_off", {"entity_id": mode})
 
     @callback
     def _sensor_changed(self, _event) -> None:
-        self.hass.async_create_background_task(self._push_external(), "climate_control_push_external")
+        self.hass.async_create_background_task(self._sensor_update(), "climate_control_push_external")
+
+    async def _sensor_update(self) -> None:
+        await self._push_external()
+        await self._lead_refresh()
 
     async def _push_external(self, refresh: bool = False) -> None:
-        """Feed a room's temperature sensor to valves that accept an external reading."""
+        """Feed a room's temperature sensor to valves that accept an external reading.
+
+        A valve falls back to its own reading if it is not refreshed for a while, so the value is also re-sent every few minutes (refresh)."""
         for r in self.rooms.values():
             if not r["sensor"]:
                 continue
             src = self._usable(r["sensor"])
             try:
-                val = round(float(src.state), 1) if src else None
+                val = round(float(src.state) + r.get("sensor_offset", 0.0), 1) if src else None
             except ValueError:
                 val = None
             for c in r["climates"]:
-                sw, num = self._external_entities(c)
-                if not sw or not num:
+                mode, num = self._external_entities(c)
+                if not mode or not num:
                     continue
-                sw_state = self.hass.states.get(sw)
                 if val is None:
-                    if sw_state and sw_state.state == "on":
-                        await self.hass.services.async_call("switch", "turn_off", {"entity_id": sw})
+                    await self._set_external_mode(mode, False)  # no room reading: the valve uses its own again
                     continue
-                if sw_state and sw_state.state == "off":
-                    await self.hass.services.async_call("switch", "turn_on", {"entity_id": sw})
                 cur = self._usable(num)
                 try:
                     cur_v = float(cur.state) if cur else None
@@ -1093,6 +1183,7 @@ class Manager:
                     cur_v = None
                 if refresh or cur_v is None or abs(cur_v - val) > 0.05:
                     await self.hass.services.async_call("number", "set_value", {"entity_id": num, "value": val})
+                await self._set_external_mode(mode, True)
 
     # ---- boiler --------------------------------------------------------
     @property
@@ -1100,6 +1191,26 @@ class Manager:
         """Thermostats that count towards boiler calls (all, unless one is set to 'counts towards boiler calls: off')."""
         t = self.opts.get(CONF_THERMOSTATS) or {}
         return [c for c in self.all_climates if (t.get(c) or {}).get(CONF_BOILER_CALL, True)]
+
+    def _demand_pct(self, climate: str):
+        """The valve's own heating-demand percentage (a Wiser thermostat reports one), or None when its device has none.
+        It stays steady while the thermostat's 'heating' flag flickers."""
+        if climate not in self._dem_ent:
+            found = None
+            reg = er.async_get(self.hass)
+            ent = reg.async_get(climate)
+            if ent and ent.device_id:
+                for e in er.async_entries_for_device(reg, ent.device_id):
+                    if e.domain == "sensor" and "heating_demand" in e.entity_id:
+                        found = e.entity_id
+                        break
+            self._dem_ent[climate] = found
+        eid = self._dem_ent[climate]
+        st = self._usable(eid) if eid else None
+        try:
+            return float(st.state) if st else None
+        except ValueError:
+            return None
 
     def demand(self) -> bool:
         boiler_on = self._call_on
@@ -1110,12 +1221,20 @@ class Manager:
             if st is None:
                 self._calling.discard(c)
                 continue
+            key = next((k for k, r in self.rooms.items() if c in r["climates"]), None)
+            if key is not None and self.room_led(key):
+                if self.room_wants_heat(key):  # the room sensor decides, not the valve
+                    self._calling.add(c)
+                    result = True
+                else:
+                    self._calling.discard(c)
+                continue
             if self.data["away"]:
                 t = st.attributes.get("current_temperature")
                 if isinstance(t, (int, float)) and t < self.frost + (1 if boiler_on else 0):
                     result = True
-            elif st.attributes.get("hvac_action") != "heating":
-                self._calling.discard(c)
+            elif st.attributes.get("hvac_action") != "heating" and not (self._demand_pct(c) or 0) > 0:
+                self._calling.discard(c)  # neither 'heating' nor any heating demand
             else:
                 cur, tgt = st.attributes.get("current_temperature"), st.attributes.get("temperature")
                 if not isinstance(cur, (int, float)) or not isinstance(tgt, (int, float)):
@@ -1123,7 +1242,7 @@ class Manager:
                 elif c in self._calling:
                     wants = cur < tgt + stop  # already calling: carry on until it is this far above the target
                 else:
-                    wants = tgt - cur >= start  # not calling yet: wait until it is far enough below the target
+                    wants = round(tgt - cur, 2) >= start  # not calling yet: wait until it is far enough below the target
                 if wants:
                     self._calling.add(c)
                     result = True

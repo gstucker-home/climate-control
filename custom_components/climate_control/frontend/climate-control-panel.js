@@ -44,7 +44,7 @@ const CSS = `
 .sub{font-size:12px;color:var(--secondary-text-color)}
 .banner{background:var(--warning-color,#ffa600);color:#000;border-radius:12px;padding:10px 16px;margin-bottom:12px}
 [hidden]{display:none!important}.ctlwrap{margin:0 auto;max-width:100%}.rooms{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;box-sizing:border-box;border:1px solid var(--divider-color);border-radius:14px;padding:12px;margin-bottom:12px}.rooms>*{box-sizing:border-box;flex:0 0 230px;min-width:0;margin-bottom:0}
-.room{position:relative}.room .ctl{padding:0}
+.room{position:relative}.room .ctl{padding:0}.room.led .dialwrap,.room.led .extras{display:none}.rdialbox{text-align:center;padding:6px 4px;font-size:13px}.room:not(.led) .rdial{display:none}
 .tabsel,.mini{display:none}.mb{font:inherit;font-size:22px;line-height:1;background:none;border:none;color:var(--primary-text-color);cursor:pointer;min-width:44px;min-height:44px}
 .modal{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center}.mbox{background:var(--card-background-color,#1c1c1c);border-radius:12px;padding:14px;width:min(420px,92vw);max-height:90vh;overflow:auto}.dialwrap{position:relative}.dialov{position:absolute;inset:0;z-index:3;cursor:pointer}.lockov{display:none;position:absolute;inset:0;z-index:4;cursor:not-allowed;background:rgba(0,0,0,.0)}
 .locked .lockov{display:block}.locked .ctl{opacity:.5;filter:grayscale(.5)}
@@ -152,7 +152,7 @@ class ClimateControlPanel extends HTMLElement {
     else if (this.tab === "status") this._status(v);
     else if (this.tab === "usage") this._usage(v);
     else if (this.tab === "graphs") this._graphs(v);
-    else this._settings(v);
+    else { this._settings(v); this._bindFix(v); }
   }
 
   _roomArea(room) {
@@ -202,7 +202,7 @@ class ClimateControlPanel extends HTMLElement {
     });
     const rooms = d.rooms.map((r) => {
       const el = document.createElement("div"); el.className = "card room"; el.style.padding = "8px";
-      el.innerHTML = `<ha-icon class="lk" icon="mdi:lock"></ha-icon><div class="lockov"></div><div class="mini"></div><div class="ctl">${r.climates.length > 1 ? `<div class="mn" style="text-align:center;font-size:16px;padding:4px 0 0">${esc(r.name)}</div>` : ""}<div class="dialwrap"><div class="dial"></div><div class="dialov" title="Click to change this room"></div></div><div class="extras"></div><div class="others sub" style="padding:4px 8px"></div></div>`;
+      el.innerHTML = `<ha-icon class="lk" icon="mdi:lock"></ha-icon><div class="lockov"></div><div class="mini"></div><div class="ctl">${r.climates.length > 1 ? `<div class="mn" style="text-align:center;font-size:16px;padding:4px 0 0">${esc(r.name)}</div>` : ""}<div class="dialwrap"><div class="dial"></div><div class="dialov" title="Click to change this room"></div></div><div class="extras"></div><div class="rdial"></div><div class="others sub" style="padding:4px 8px"></div></div>`;
       grids[r.key].appendChild(el);
       const dial = el.querySelector(".dial");
       // the dial is display only: a click opens the thermostat pop-out, where the change is made
@@ -221,7 +221,7 @@ class ClimateControlPanel extends HTMLElement {
       return { r, el };
     });
     this._ctl = {
-      hass: (h) => { rooms.forEach((x) => { if (x.el._dial) x.el._dial.hass = h; (x.el._extra || []).forEach((k) => { k.hass = h; }); }); if (this._dlgDial) this._dlgDial.hass = h; (this._dlgX || []).forEach((k) => { k.hass = h; }); },
+      hass: (h) => { rooms.forEach((x) => { if (x._rdCard) x._rdCard.hass = this._roomHass(x); if (x._dlgCard && this._dlgKey === x.r.key) x._dlgCard.hass = this._roomHass(x); if (x.el._dial) x.el._dial.hass = h; (x.el._extra || []).forEach((k) => { k.hass = h; }); }); if (this._dlgDial) this._dlgDial.hass = h; (this._dlgX || []).forEach((k) => { k.hass = h; }); },
       close: () => { const m = this.shadowRoot.getElementById("rmodal"); if (m) m.remove(); this._dlgKey = null; this._dlgDial = null; this._dlgX = []; },
       open: (key) => {
         this._ctl.close();
@@ -236,7 +236,14 @@ class ClimateControlPanel extends HTMLElement {
       fill: (x) => {
         const m = this.shadowRoot.getElementById("rmodal"); if (!m || !x.ctl) return;
         const c = x.ctl, dialBox = m.querySelector(".mdial");
-        if (customElements.get("hui-thermostat-card") && x._dlgEnt !== c.want) {
+        if (x.r.led) {
+          if (x._dlgEnt !== "room" && customElements.get("hui-thermostat-card")) {
+            dialBox.innerHTML = ""; const card = document.createElement("hui-thermostat-card");
+            card.setConfig({ type: "thermostat", entity: "climate.cc_room_" + x.r.key, name: x.r.name }); dialBox.appendChild(card);
+            x._dlgCard = card; x._dlgEnt = "room"; this._dlgDial = null; this._dlgX = [];
+          }
+          if (x._dlgCard) x._dlgCard.hass = this._roomHass(x);
+        } else if (customElements.get("hui-thermostat-card") && x._dlgEnt !== c.want) {
           dialBox.innerHTML = ""; const card = document.createElement("hui-thermostat-card");
           card.setConfig({ type: "thermostat", entity: c.want, name: x.r.climates.length > 1 ? ((this._st(c.want) || {}).attributes || {}).friendly_name || c.want : x.r.name }); card.hass = this._hass; dialBox.appendChild(card);
           this._dlgDial = card; x._dlgEnt = c.want; this._dlgX = [];
@@ -245,15 +252,24 @@ class ClimateControlPanel extends HTMLElement {
         if (this.shadowRoot.activeElement && this.shadowRoot.activeElement.tagName === "SELECT") return;  // do not redraw under an open dropdown
         const body = m.querySelector(".mbody");
         body.innerHTML = (c.away ? `<div class="banner">✈ Away mode is on. Changes are locked until Away mode is switched off.</div>` : "") +
+          (x.r.led ? `<div style="font-weight:600;margin:8px 0 4px">Radiator valves</div><div class="sub">Driven by the room sensor (${esc((this._st(x.r.sensor) || {}).state)} °C measured${x.r.sensor_offset ? `, ${x.r.sensor_offset > 0 ? "+" : "-"} ${Math.abs(x.r.sensor_offset)} correction` : ""}).</div>${this._valveDetailHtml(x.r)}` : "") +
           `<hr style="border:0;border-top:1px solid var(--divider-color,#444);margin:12px 0 8px"><div style="font-weight:600;margin-bottom:4px">Room settings</div>` +
           `<div class="row"><span>Room enabled</span><button class="bt ${c.en ? "on" : ""}" data-act="flag" data-e="${x.r.enabled_entity}">${c.en ? "Enabled" : "Switched off"}</button></div>` +
           (c.srcLine && !c.coolOn ? `<div style="margin:8px 0">${c.srcLine}</div>` : "") +
           `<div style="margin:8px 0">${c.presetLine}</div>` +
           `<div class="row"><span>Schedule<div class="sub">Open this room's ${c.coolOn ? "cooling" : "heating"} schedule</div></span><button class="bt" data-sched="1">Open schedule</button></div>` +
           (x.r.climates.length > 1 ? `<div class="sub" style="margin-top:6px">These room settings apply to all ${x.r.climates.length} thermostats in this room.</div>` : "") +
+          (x.r.climates.length && !x.r.ac ? `<hr style="border:0;border-top:1px solid var(--divider-color,#444);margin:12px 0 8px"><div style="font-weight:600;margin-bottom:4px">Move a thermostat to another room</div>` + x.r.climates.map((e, n) => `<div class="row"><span>${esc(((this._st(e) || {}).attributes || {}).friendly_name || e)}</span><span><select data-mvsel="${n}">${Object.values(this._hass.areas || {}).sort((p, q) => p.name.localeCompare(q.name)).map((ar) => `<option value="${esc(ar.area_id)}" ${ar.area_id === x.r.area_id ? "selected" : ""}>${esc(ar.name)}</option>`).join("")}</select> <button class="bt" data-mv="${n}">Move</button></span></div>`).join("") : "") +
           (x.r.ac && d.cooling_entity ? `<hr style="border:0;border-top:1px solid var(--divider-color,#444);margin:12px 0 8px"><div style="font-weight:600;margin-bottom:4px">House</div><div class="row"><span>Mode<div class="sub">Applies to the whole house. Cooling stops all heating in every room.</div></span><span><button class="bt ${c.coolOn ? "" : "on"}" data-md="heat" title="Normal heating: the heating schedules run, gas or the air conditioner, and nothing cools.">Heating</button> <button class="bt ${c.coolOn ? "on" : ""}" data-md="cool" title="Cooling: no room is heated (radiator valves held at frost) and the air conditioners follow their cooling schedules.">Cooling</button></span></div>` : "");
+        this._bindFix(body);
         body.querySelectorAll("button[data-sched]").forEach((btn) => btn.onclick = () => {
           this._edit.kind = c.coolOn && x.r.ac ? "cool" : "heat"; this._pick(x.r.key); this._ctl.close(); this.tab = "schedules"; this._pop = null; this._shell();
+        });
+        body.querySelectorAll("button[data-mv]").forEach((btn) => btn.onclick = async () => {
+          const n = +btn.dataset.mv, ent = x.r.climates[n], area = (body.querySelector(`select[data-mvsel="${n}"]`) || {}).value;
+          if (!ent || !area || area === x.r.area_id) { window.alert("Choose a different area first."); return; }
+          try { await this._hass.callWS({ type: "climate_control/set_area", entity_id: ent, area_id: area }); this._ctl.close(); setTimeout(async () => { await this._load(); this._view(); }, 6000); }
+          catch (e) { window.alert("Could not move it: " + (e.message || e)); }
         });
         body.querySelectorAll("button[data-md]").forEach((btn) => btn.onclick = async () => {
           const toCool = btn.dataset.md === "cool";
@@ -320,15 +336,30 @@ class ClimateControlPanel extends HTMLElement {
           const ss = x.r.source_entity ? this._st(x.r.source_entity) : null;
           const srcLine = ss && !coolOn ? `<span class="sub" title="Automatic uses whichever of gas or the air conditioner is cheaper. Choose Air conditioner or Gas to force this room, even if it costs more.">Heating source:</span> <select class="srcsel" style="background:var(--card-background-color,#1c1c1c);color:inherit;border:1px solid var(--divider-color,#444);border-radius:6px;padding:4px 6px">${["Automatic", "Air conditioner", "Gas"].map((o) => `<option ${ss.state === o ? "selected" : ""}>${o}</option>`).join("")}</select>` : "";
           const extra = [heldLine, en ? "" : `${DOT.w} Switched off`].filter(Boolean).join("<br>");
-          oth.innerHTML = (acLine ? acLine + coolLine + "<br>" : "") + (extra ? extra + "<br>" : "") + (x.r.sensor && this._ok(x.r.sensor) ? `<br>Room sensor: ${this._st(x.r.sensor).state} °C` : "");
+          oth.innerHTML = (acLine ? acLine + coolLine + "<br>" : "") + (extra ? extra + "<br>" : "") + (x.r.sensor && this._ok(x.r.sensor) ? `<br><span title="The room sensor decides when this room needs heat and the boiler is called; the valves are told to open or close to match. Without a fresh sensor reading each valve decides for itself.">Room sensor${x.r.led ? " (in charge)" : ""}:</span> ${x.r.sensor_offset ? `${(parseFloat(this._st(x.r.sensor).state) + x.r.sensor_offset).toFixed(1)} °C (sensor ${this._st(x.r.sensor).state} ${x.r.sensor_offset > 0 ? "+" : "-"} ${Math.abs(x.r.sensor_offset)})` : `${this._st(x.r.sensor).state} °C`}${x.r.led ? ` - ${x.r.heat_call ? "<b>room wants heat</b>" : "room at target"}` : ""}` : "");
           x.ctl = { srcLine, presetLine, en, want, away, coolOn };
           const wa = (this._st(want) || {}).attributes || {}, act = wa.hvac_action, over = held || tb || tov || ths.length;
-          const mstate = away ? "Away" : !en ? "Off" : over ? "Override" : act === "heating" ? "Heating" : act === "cooling" ? "Cooling" : "Idle";
-          const mcol = away || !en ? "var(--disabled-text-color,#888)" : act === "heating" ? "#f2a33a" : act === "cooling" ? "#4e9fe5" : "var(--primary-text-color)";
+          const mstate = away ? "Away" : !en ? "Off" : over ? "Override" : x.r.led ? (x.r.heat_call ? "Heating" : "Idle") : act === "heating" ? "Heating" : act === "cooling" ? "Cooling" : "Idle";
+          const mcol = away || !en ? "var(--disabled-text-color,#888)" : (x.r.led ? x.r.heat_call : act === "heating") ? "#f2a33a" : act === "cooling" ? "#4e9fe5" : "var(--primary-text-color)";
           const mini = x.el.querySelector(".mini");
+          x.el.classList.toggle("led", !!x.r.led);
+          const rdEl = x.el.querySelector(".rdial");
+          if (rdEl) {
+            if (x.r.led) {
+              if (!x._rdInit) {
+                x._rdInit = true;
+                rdEl.innerHTML = `<div class="rdwrap" style="position:relative"><div class="rdcard"></div><div class="dialov" title="Click to change this room"></div></div><div class="rvalves sub" style="padding:2px 8px"></div>`;
+                rdEl.querySelector(".dialov").onclick = () => this._ctl.open(x.r.key);
+                if (customElements.get("hui-thermostat-card")) { const k = document.createElement("hui-thermostat-card"); k.setConfig({ type: "thermostat", entity: "climate.cc_room_" + x.r.key, name: x.r.climates.length > 1 ? "" : x.r.name }); rdEl.querySelector(".rdcard").appendChild(k); x._rdCard = k; }
+              }
+              if (x._rdCard) x._rdCard.hass = this._roomHass(x);
+              const vn = this._valveNames(x.r); if (x._rvHtml !== vn) { rdEl.querySelector(".rvalves").innerHTML = vn; x._rvHtml = vn; }
+            } else if (x._rdInit) { rdEl.innerHTML = ""; x._rdInit = false; x._rdCard = null; x._rvHtml = null; }
+          }
+          const rn = x.r.led ? this._roomNums(x.r) : null;
           const multi = x.r.climates.length > 1, fn = (e) => ((this._st(e) || {}).attributes || {}).friendly_name || e;
           const xs = multi ? x.r.climates.filter((e) => e !== want).map((e) => { const a = (this._st(e) || {}).attributes || {}, hc = a.hvac_action === "heating" ? "#f2a33a" : "var(--primary-text-color)"; return `<div style="margin-top:6px;border-top:1px solid var(--divider-color,#444);padding-top:4px"><div class="mn">${esc(fn(e))}</div><div class="mt" style="color:${hc};font-size:26px">${a.current_temperature ?? "–"}<span>°C</span></div><div class="sub">Target ${a.temperature ?? "–"} °C</div></div>`; }).join("") : "";
-          if (mini) mini.innerHTML = `<div class="mn">${esc(multi ? fn(want) : x.r.name)}</div><div class="mt" style="color:${mcol}">${wa.current_temperature ?? "–"}<span>°C</span></div><div class="sub">Target ${wa.temperature ?? "–"} °C</div><div class="ms" style="color:${mcol}">${mstate}</div>${xs}`;
+          if (mini) mini.innerHTML = x.r.led ? `<div class="mn">${esc(x.r.name)}</div><div class="mt" style="color:${mcol}">${rn.reading ?? "–"}<span>°C</span></div><div class="sub">Target ${rn.target ?? "–"} °C</div><div class="ms" style="color:${mcol}">${mstate}</div>` : `<div class="mn">${esc(multi ? fn(want) : x.r.name)}</div><div class="mt" style="color:${mcol}">${wa.current_temperature ?? "–"}<span>°C</span></div><div class="sub">Target ${wa.temperature ?? "–"} °C</div><div class="ms" style="color:${mcol}">${mstate}</div>${xs}`;
           if (this._dlgKey === x.r.key) this._ctl.fill(x);
           oth.querySelectorAll("button[data-m]").forEach((btn) => btn.onclick = async () => {
             const toCool = btn.dataset.m === "cool";
@@ -596,11 +627,17 @@ class ClimateControlPanel extends HTMLElement {
     row["Battery"] = bat; row["Signal"] = sig;
     return { row, infos };
   }
+  _valveWarnCard() {
+    const items = [];
+    this._data.rooms.forEach((r) => r.climates.forEach((e) => { const v = this._valveInfo(e), w = this._valveWarnText(v); if (w) items.push({ r, v, w }); }));
+    if (!items.length) return "";
+    return `<div class="card" style="border-color:#f2a33a"><h2>⚠ Valves that open later than the heat call</h2><div class="sub" style="margin-bottom:6px">A valve has a setting for how far below target the room must be before it opens. If that is larger than the heat call's start (Settings, Boiler), the boiler is called while the valve is still shut.</div>${items.map(({ r, v, w }) => `<div class="row"><span>${esc(r.name)}: ${esc(v.name)}<div class="sub">${esc(w)}</div></span><button class="bt" data-vfix="${esc(v.acc.entity)}" data-vval="${v.acc.fix}">Set to ${Math.abs(v.acc.fix)}</button></div>`).join("")}</div>`;
+  }
   _status(v) {
     const d = this._data, cols = this._floorGroups(d.rooms).flatMap((g) => g.rooms).concat(this._orphans()).map((r) => ({ r, floor: r.orphan ? null : this._floorOf(r), ...this._cells(r) }));
     const labels = ["Current temp", "Target", "Mode", "Action", ...(cols.some((c) => c.r.method_entity) ? ["Heating with"] : []), "Humidity", "Battery", "Signal"];
     const fmt = (items) => items.map((x) => (x[0] ? DOT[x[0]] + " " : "") + (items.length > 1 && x[2] ? `<span class="sub">${esc(x[2])}</span> ` : "") + esc(x[1])).join("<br>");
-    let h = `<div class="card scroll"><table><tr><th></th>${cols.map((c, i) => `<th><button data-act="pop" data-i="${i}">${esc(c.r.name)}</button>${c.r.orphan ? '<div class="sub">view only</div>' : (c.floor ? `<div class="sub">${esc(c.floor.name)}</div>` : "")}</th>`).join("")}</tr>`;
+    let h = this._valveWarnCard() + `<div class="card scroll"><table><tr><th></th>${cols.map((c, i) => `<th><button data-act="pop" data-i="${i}">${esc(c.r.name)}</button>${c.r.orphan ? '<div class="sub">view only</div>' : (c.floor ? `<div class="sub">${esc(c.floor.name)}</div>` : "")}</th>`).join("")}</tr>`;
     labels.forEach((l) => { h += `<tr><td>${l}</td>${cols.map((c) => { const x = c.row[l]; return x && x.length ? `<td>${fmt(x)}</td>` : `<td class="na">N/A</td>`; }).join("")}</tr>`; });
     h += `</table><div class="sub" style="margin-top:6px">Click a room name to change its devices' settings. Values a device does not report show N/A. Rooms with several devices list each one.</div></div>`;
     if (this._pop !== null && cols[this._pop]) {
@@ -624,13 +661,14 @@ class ClimateControlPanel extends HTMLElement {
       h += `${c.r.orphan ? `<div class="sub" style="margin-top:10px">View only: Home Assistant offers no target temperature for ${c.infos.length > 1 ? "these devices" : "this device"}. If they belong to a room with a thermostat, give them that room's area in Home Assistant and they will appear there.</div>` : ""}<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">${c.r.climates.map((cl) => `<button class="bt" data-act="info" data-e="${cl}">Open ${c.r.climates.length > 1 ? esc(cl) : "thermostat details"}</button>`).join("")}</div></div></div>`;
     }
     v.innerHTML = h;
+    this._bindFix(v);
   }
 
   /* ---------- Settings ---------- */
   _settings(v) {
     const d = this._data, c = d.settings || {}, ac = d.ac_mode, adv = d.energy_source === "advisor";
     const sec = (id, title, note, fields) => this._secHtml(id, title, note, fields, c);
-    v.innerHTML = `<div class="card"><h2>All settings live on this page</h2><div class="sub">Change a value, then press that section's Save. Saving reloads Climate Control for a few seconds. Rooms are Home Assistant areas, so to move a thermostat to another room change its area in Home Assistant.</div></div>
+    v.innerHTML = `<div class="card"><h2>All settings live on this page</h2><div class="sub">Change a value, then press that section's Save. Saving reloads Climate Control for a few seconds. Rooms are Home Assistant areas. To move a thermostat to another room, use Move in the Radiator thermostats table.</div></div>
       ${sec("boiler", "Boiler", "How the boiler is called. A room calls it when its thermostat says it is heating.", [
         { k: "heating_mode", t: "mode", l: "Heating", tip: "Boiler only, or boiler plus air conditioners (the cheaper one heats each room)." },
         { k: "boiler_switch", t: "ent", dom: ["switch"], l: "Boiler switch", tip: "The switch that fires the boiler." },
@@ -657,7 +695,7 @@ class ClimateControlPanel extends HTMLElement {
       ${ac ? this._energyHtml() : ""}
       ${ac ? sec("ac", "Air conditioning", "", [
         { k: "ac_units", t: "multi", dom: ["climate"], l: "Air conditioners", tip: "Tick every climate entity that is an air conditioner. They are never treated as radiator thermostats." },
-        { k: "outside_sensor", t: "ent", dom: ["sensor", "weather"], opt: 1, l: "Outside temperature", tip: "A sensor or weather entity. Decides whether the air conditioner or gas is cheaper." },
+        { k: "outside_sensor", t: "ent", dom: ["sensor", "weather"], dc: "temperature", opt: 1, l: "Outside temperature", tip: "A sensor or weather entity. Decides whether the air conditioner or gas is cheaper." },
         { k: "swap_minutes", t: "num", lo: 0, hi: 120, st: 1, u: "min", l: "Minimum time between switching gas and air conditioner", tip: "Stops a room flipping back and forth." },
       ]) : ""}
       ${ac ? this._acUnitsHtml(c) : ""}
@@ -675,7 +713,8 @@ class ClimateControlPanel extends HTMLElement {
   }
 
   _ents(dom, dc) {
-    return Object.values(this._hass.states).filter((x) => dom.includes(x.entity_id.split(".")[0]) && (!dc || x.attributes.device_class === dc || x.entity_id.startsWith("weather.")))
+    const reg = this._hass.entities || {};
+    return Object.values(this._hass.states).filter((x) => dom.includes(x.entity_id.split(".")[0]) && (!dc || x.attributes.device_class === dc || x.entity_id.startsWith("weather.")) && !(dc && (reg[x.entity_id] || {}).platform === "climate_control"))
       .map((x) => [x.entity_id, x.attributes.friendly_name || x.entity_id]).sort((p, q) => p[1].localeCompare(q[1]));
   }
   _selectHtml(attrs, list, cur, opt, multi) {
@@ -721,16 +760,90 @@ class ClimateControlPanel extends HTMLElement {
     const extra = cur && !inList.has(cur) ? [[cur, cur]] : [];
     return `<select ${attrs} style="max-width:260px"><option value="">Thermostat's own</option>${mine.length ? `<optgroup label="In this room">${mine.map((x) => opt(x[0], x[1])).join("")}</optgroup>` : ""}${extra.length ? `<optgroup label="Current">${extra.map((x) => opt(x[0], x[1])).join("")}</optgroup>` : ""}<optgroup label="Other rooms">${other.map((x) => opt(x[0], x[1])).join("")}</optgroup></select>`;
   }
+  /* ---------- rooms led by a room sensor: one room dial, valves as a status line ---------- */
+  _roomNums(r) {
+    const s = r.sensor ? this._st(r.sensor) : null, raw = s ? parseFloat(s.state) : NaN;
+    const reading = isNaN(raw) ? null : Math.round((raw + (r.sensor_offset || 0)) * 10) / 10;
+    const hs = r.hold_entity ? this._st(r.hold_entity) : null;
+    const held = !!(hs && hs.state && !["unknown", "unavailable"].includes(hs.state) && hs.attributes.temperature !== undefined);
+    const sp = parseFloat((this._st(r.setpoint_entity) || {}).state);
+    return { reading, held, target: held ? hs.attributes.temperature : (isNaN(sp) ? null : sp) };
+  }
+  // what a valve exposes about itself: how far open, battery, and the setting for how far below target it waits before opening (any make that offers one)
+  _valveInfo(e) {
+    const ents = this._hass.entities || {}, me = ents[e], st = this._st(e) || { attributes: {} }, start = Number(((this._data || {}).settings || {}).heat_start_gap || 0);
+    const out = { entity: e, name: st.attributes.friendly_name || e, action: st.attributes.hvac_action, open: null, battery: null };
+    if (!me || !me.device_id) return out;
+    for (const [id, en] of Object.entries(ents)) {
+      if (en.device_id !== me.device_id) continue;
+      const s = this._st(id); if (!s) continue;
+      if (id.startsWith("sensor.") && /valve_opening$/.test(id)) out.open = parseFloat(s.state);
+      else if (id.startsWith("sensor.") && /battery$/.test(id)) out.battery = s.state;
+      else if (id.startsWith("number.") && /(accuracy|hysteresis|deadband)/.test(id)) out.acc = { entity: id, value: parseFloat(s.state), min: s.attributes.min, max: s.attributes.max, step: s.attributes.step || 0.1 };
+    }
+    if (out.acc && !isNaN(out.acc.value)) {
+      const a = out.acc, low = Math.min(Math.abs(a.min), Math.abs(a.max)), need = Math.max(start, low), sign = a.max < 0 ? -1 : 1;
+      a.mag = Math.abs(a.value); a.start = start;
+      a.warn = a.mag > need + 1e-6;
+      a.fix = sign * Math.round(Math.ceil(need / a.step - 1e-9) * a.step * 100) / 100;
+    }
+    return out;
+  }
+  _valveWarnText(v) {
+    const a = v.acc;
+    return a && a.warn ? `This valve only opens once the room is ${a.mag} °C below target, but the heat call starts at ${a.start} °C below. The valve stays shut while the room is calling. Set its opening threshold to ${Math.abs(a.fix)} °C.` : "";
+  }
+  _valveWarn(e) {
+    const v = this._valveInfo(e), t = this._valveWarnText(v);
+    return t ? `<div class="sub" style="color:#f2a33a;margin-top:4px" title="${esc(t)}">⚠ Opens ${v.acc.mag} °C below target, later than the heat call (${v.acc.start} °C) <button class="bt" data-vfix="${esc(v.acc.entity)}" data-vval="${v.acc.fix}">Set to ${Math.abs(v.acc.fix)}</button></div>` : "";
+  }
+  // the room dial is the same Home Assistant thermostat dial as every other room, fed a stand-in climate entity built from the room sensor
+  _roomHass(x) {
+    const r = x.r, n = this._roomNums(r), tgt = x._pend !== undefined && x._pend !== null ? x._pend : n.target, id = "climate.cc_room_" + r.key, h = this._hass, self = this, now = new Date().toISOString();
+    const st = { entity_id: id, state: "heat", attributes: { friendly_name: r.name, current_temperature: n.reading, temperature: tgt, hvac_action: r.heat_call ? "heating" : "idle", hvac_modes: ["heat"], min_temp: 5, max_temp: 30, target_temp_step: 0.5, supported_features: 1 }, last_changed: now, last_updated: now, context: { id: "", parent_id: null, user_id: null } };
+    return { ...h, states: { ...h.states, [id]: st }, callService: (d, sv, data, ...rest) => (d === "climate" && sv === "set_temperature" && data && data.entity_id === id) ? self._roomSet(x, data.temperature) : h.callService(d, sv, data, ...rest) };
+  }
+  _roomSet(x, temp) {
+    temp = Math.min(30, Math.max(5, Math.round(Number(temp) * 2) / 2)); x._pend = temp;
+    clearTimeout(x._pendT);
+    x._pendT = setTimeout(async () => {
+      try { await this._hass.callWS({ type: "climate_control/set_room_target", room: x.r.key, temp }); } catch (e) { window.alert("Could not set the room target: " + (e.message || e)); }
+      setTimeout(() => { x._pend = null; this._ctl.update(); }, 2500);
+    }, 500);
+    this._ctl.update();
+    return Promise.resolve();
+  }
+  _valveNames(r) {
+    return r.climates.map((e) => { const v = this._valveInfo(e), w = this._valveWarnText(v); return `<div>${esc(v.name)}${w ? ` <span style="color:#f2a33a" title="${esc(w)}">⚠</span>` : ""}</div>`; }).join("");
+  }
+  _valveDetailHtml(r) {
+    return r.climates.map((e) => this._valveInfo(e)).map((v) => {
+      const st = v.open !== null && !isNaN(v.open) ? (v.open > 0 ? `open ${v.open}%` : "closed") : (v.action === "heating" ? "heating" : "idle"), w = this._valveWarnText(v);
+      return `<div style="padding:3px 0"><span>${esc(v.name)}</span>: <b>${st}</b>${v.battery !== null ? ` · battery ${esc(v.battery)}%` : ""}${w ? `<div style="color:#f2a33a">⚠ ${esc(w)} <button class="bt" data-vfix="${esc(v.acc.entity)}" data-vval="${v.acc.fix}">Set to ${Math.abs(v.acc.fix)}</button></div>` : ""}</div>`;
+    }).join("");
+  }
+  _bindFix(box) {
+    box.querySelectorAll("button[data-vfix]").forEach((b) => b.onclick = async () => {
+      if (!window.confirm(`Set this valve's opening threshold to ${Math.abs(+b.dataset.vval)} °C below target?\n\nIt is a setting on the valve itself.`)) return;
+      try { await this._hass.callService("number", "set_value", { value: +b.dataset.vval }, { entity_id: b.dataset.vfix }); } catch (e) { window.alert("Could not change it: " + (e.message || e)); }
+    });
+  }
+  _areaSelect(cur, i) {
+    const areas = Object.values(this._hass.areas || {}).sort((x, y) => x.name.localeCompare(y.name));
+    return `<select data-act="tarea" data-i="${i}">${areas.map((x) => `<option value="${esc(x.area_id)}" ${x.area_id === cur ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>`;
+  }
   _thermostatsHtml(c) {
     const t = c.thermostats || [];
     if (!t.length) return "";
     const th = (x, tip) => `<th style="text-align:left;padding:6px 8px;font-weight:600" title="${esc(tip)}">${x}</th>`;
     return `<div class="card"><h2>Radiator thermostats</h2><div class="sub" style="margin-bottom:8px">One row per radiator thermostat. Hover a heading for what it means.</div>
       <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
-      <tr style="border-bottom:1px solid var(--divider-color)">${th("Thermostat", "The radiator thermostat, and the room (area) it is in.")}${th("Radiator output (W)", "Total output of the radiator at its standard rating. Used to estimate the heat it gives.")}${th("Room temperature sensor (optional)", "Pick a separate thermometer to use as this room's reading. \"Thermostat's own\" means the thermostat's own reading is used. Sensors in the room come first.")}${th("Counts towards boiler calls", "Tick: this thermostat can call the boiler and counts in the gas figures. Untick: it keeps working on its schedule but is left out of boiler calls, boiler time and gas figures.")}<th></th></tr>
-      ${t.map((x, i) => `<tr data-ti="${i}" style="border-bottom:1px solid var(--divider-color)"><td style="padding:8px"><b>${esc(x.name)}</b><div class="sub">${esc(x.entity)}</div></td>
+      <tr style="border-bottom:1px solid var(--divider-color)">${th("Thermostat", "The radiator thermostat, and the room (area) it is in.")}${th("Room (area)", "The Home Assistant area the thermostat is in. Pick another area and press Move to put it in that room.")}${th("Radiator output (W)", "Total output of the radiator at its standard rating. Used only for the gas and usage estimate (time heating multiplied by output). It does not change when the boiler is called or how the valve behaves.")}${th("Room temperature sensor (optional)", "Pick a separate thermometer to use as this room's reading. \"Thermostat's own\" means the thermostat's own reading is used. Sensors in the room come first.")}${th("Reading correction (°C)", "Added to this stat's reading when it is the room's temperature source. Put it on the room stat's own row (a Wiser room stat, for example) or on the row that chose a separate sensor. Plus number if it reads low, minus if it reads high. 0 means no correction.")}${th("Counts towards boiler calls", "Untick this for a thermostat whose heating is run by another system, such as a Wiser or Tado hub that calls the boiler itself, or a device that does not use the boiler. It keeps working on its schedule, but Climate Control will not call the boiler for it, and it is left out of boiler time and gas figures.")}<th></th></tr>
+      ${t.map((x, i) => `<tr data-ti="${i}" style="border-bottom:1px solid var(--divider-color)"><td style="padding:8px"><b>${esc(x.name)}</b><div class="sub">${esc(x.entity)}</div>${this._valveWarn(x.entity)}</td>
+        <td style="padding:8px">${this._areaSelect(x.area_id, i)} <button class="bt" data-act="tmove" data-i="${i}">Move</button></td>
         <td style="padding:8px"><input data-t="radiator_watts" type="number" min="0" max="10000" step="50" value="${esc(String(x.radiator_watts ?? ""))}" style="width:80px"> W</td>
         <td style="padding:8px">${this._tempSelect('data-t="temp_sensor"', x.entity, x.temp_sensor)}</td>
+        <td style="padding:8px"><input data-t="sensor_offset" type="number" min="-5" max="5" step="0.1" value="${esc(String(x.sensor_offset || 0))}" style="width:70px"> °C</td>
         <td style="padding:8px;text-align:center"><input data-t="boiler_call" type="checkbox" ${x.boiler_call !== false ? "checked" : ""}></td>
         <td style="padding:8px"><button class="bt on" data-act="tsave" data-i="${i}">Save</button></td></tr>`).join("")}</table></div></div>`;
   }
@@ -806,7 +919,7 @@ class ClimateControlPanel extends HTMLElement {
 
   _pendingHtml() {
     const p = this._pending || [];
-    if (!p.length) return `<div class="sub">Every thermostat is in an area, so every one is a room. To move a thermostat to another room, change its area in Home Assistant.</div>`;
+    if (!p.length) return `<div class="sub">Every thermostat is in an area, so every one is a room. To move a thermostat to another room, use Move in the Radiator thermostats table above.</div>`;
     const areas = Object.values(this._hass.areas || {}).sort((x, y) => x.name.localeCompare(y.name));
     return `<div class="sub" style="margin-bottom:8px">Rooms are Home Assistant areas. These thermostats are in no area yet, so they are not controlled. Choose the area each one is in.</div>` +
       p.map((g, i) => `<div class="row"><span>${esc(g.name)}<div class="sub">${esc(g.entity_id)}</div></span><span><select data-act="parea" data-i="${i}"><option value="">Choose area</option>${areas.map((x) => `<option value="${esc(x.area_id)}">${esc(x.name)}</option>`).join("")}</select> <button class="bt on" data-act="setarea" data-i="${i}">Set area</button></span></div>`).join("");
@@ -865,6 +978,12 @@ class ClimateControlPanel extends HTMLElement {
       try { await this._hass.callWS({ type: "climate_control/set_area", entity_id: g.entity_id, area_id: area }); this._shell(); setTimeout(() => this._load(), 6000); }
       catch (err) { alert("Could not set the area: " + (err.message || err)); }
     }
+    else if (a === "tmove") {
+      const t = ((this._data.settings || {}).thermostats || [])[+el.dataset.i], sel = this.shadowRoot.querySelector(`[data-act="tarea"][data-i="${el.dataset.i}"]`), area = sel && sel.value;
+      if (!t || !area || area === t.area_id) { alert("Choose a different area first."); return; }
+      try { await this._hass.callWS({ type: "climate_control/set_area", entity_id: t.entity, area_id: area }); setTimeout(async () => { await this._load(); this._view(); }, 6000); el.textContent = "Moving…"; }
+      catch (err) { alert("Could not move it: " + (err.message || err)); }
+    }
     else if (a === "eedit") { this._editEnergy = true; this._view(); }
     else if (a === "ecancel") { this._editEnergy = false; this._view(); }
     else if (a === "esave") {
@@ -890,7 +1009,7 @@ class ClimateControlPanel extends HTMLElement {
       }
       let msg;
       if (a === "osave") { Object.keys(vals).forEach((k) => { if (vals[k] === null) delete vals[k]; }); msg = { type: "climate_control/set_options", options: vals }; }
-      else if (a === "tsave") msg = { type: "climate_control/set_thermostat", entity: this._data.settings.thermostats[+el.dataset.i].entity, radiator_watts: vals.radiator_watts || null, temp_sensor: vals.temp_sensor || null, boiler_call: !!vals.boiler_call };
+      else if (a === "tsave") msg = { type: "climate_control/set_thermostat", entity: this._data.settings.thermostats[+el.dataset.i].entity, radiator_watts: vals.radiator_watts || null, temp_sensor: vals.temp_sensor || null, sensor_offset: vals.sensor_offset || 0, boiler_call: !!vals.boiler_call };
       else msg = { type: "climate_control/set_ac_unit", unit: this._data.settings.ac_unit_cfg[+el.dataset.i].entity, cop_table: vals.cop_table, ac_draw_w: vals.ac_draw_w, ac_power: vals.ac_power || null };
       try { await this._hass.callWS(msg); this._sdirty = false; el.textContent = "Saved, reloading…"; setTimeout(async () => { await this._load(); this._view(); }, 4500); }
       catch (err) { alert("Could not save: " + (err.message || err.code || err)); }

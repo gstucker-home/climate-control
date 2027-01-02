@@ -5,7 +5,7 @@ from homeassistant.helpers import area_registry as ar, device_registry as dr, en
 from homeassistant.util import slugify
 
 from .const import (CONF_AC, CONF_AC_AREAS, CONF_AC_POWER, CONF_BOILER_CALL, CONF_AC_PROFILES, CONF_AC_UNITS, CONF_AREA_KEYS, CONF_CLIMATE, CONF_CLIMATES, CONF_RAD_WATTS,
-                    CONF_ROOM_NAME, CONF_ROOMS, CONF_SENSOR, CONF_THERMOSTATS, DOMAIN)
+                    CONF_ROOM_NAME, CONF_ROOMS, CONF_SENSOR, CONF_SENSOR_OFFSET, CONF_THERMOSTATS, DOMAIN)
 
 
 def area_id(hass, entity_id: str):
@@ -29,6 +29,20 @@ def without_area(hass, options) -> list[str]:
     return [e for e in thermostats(hass, options) if not area_id(hass, e)]
 
 
+def sensor_offset(hass, tset: dict, climates: list, sensor) -> float:
+    """The correction for a room's sensor: the one set on the thermostat that is the sensor's own device (a room stat's own row), else the one on the row that chose the sensor."""
+    if not sensor:
+        return 0.0
+    reg = er.async_get(hass)
+    sens = reg.async_get(sensor)
+    if sens is not None and sens.device_id:
+        for c in climates:
+            ent = reg.async_get(c)
+            if ent is not None and ent.device_id == sens.device_id and (tset.get(c) or {}).get(CONF_SENSOR_OFFSET):
+                return float(tset[c][CONF_SENSOR_OFFSET])
+    return next((float(t.get(CONF_SENSOR_OFFSET) or 0) for c in climates if (t := tset.get(c) or {}).get(CONF_SENSOR)), 0.0)
+
+
 def build_rooms(hass, options) -> dict[str, dict]:
     """One room per area that has at least one thermostat in it."""
     keys, tset, ac_areas = options.get(CONF_AREA_KEYS) or {}, options.get(CONF_THERMOSTATS) or {}, options.get(CONF_AC_AREAS) or {}
@@ -44,9 +58,10 @@ def build_rooms(hass, options) -> dict[str, dict]:
             continue
         key = keys.get(a) or a
         sensor = next((t[CONF_SENSOR] for c in climates if (t := tset.get(c) or {}).get(CONF_SENSOR)), None)
+        offset = sensor_offset(hass, tset, climates, sensor)
         watts = sum(float(t[CONF_RAD_WATTS]) for c in climates if (t := tset.get(c) or {}).get(CONF_RAD_WATTS)) or None
         ac = next((u for u in units if area_id(hass, u) == a), None) or ac_areas.get(a)
-        out[key] = {"name": area.name, "area_id": a, "climates": climates, "climate": climates[0], "sensor": sensor, "ac": ac,
+        out[key] = {"name": area.name, "area_id": a, "climates": climates, "climate": climates[0], "sensor": sensor, "sensor_offset": offset, "ac": ac,
                     "ac_power": (profiles.get(ac) or {}).get(CONF_AC_POWER) if ac else None, "rad_watts": watts,
                     "boiler_call": any((tset.get(c) or {}).get(CONF_BOILER_CALL, True) for c in climates)}
     return out

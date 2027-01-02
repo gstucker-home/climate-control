@@ -17,6 +17,7 @@ CONF_ROOM_NAME = "name"
 CONF_CLIMATE = "climate_entity"  # legacy single thermostat
 CONF_CLIMATES = "climates"
 CONF_SENSOR = "temp_sensor"
+CONF_SENSOR_OFFSET = "sensor_offset"  # degrees added to that room sensor's reading (a stat that reads low or high); default 0
 CONF_MODE = "heating_mode"
 MODE_COMBI = "combi"
 MODE_COMBI_AC = "combi_ac"
@@ -64,3 +65,5 @@ DEFAULTS = {
 }
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 GUARD_SECONDS = 15
+
+LEAD_STALE_SECONDS = 7200  # a room sensor silent for longer than this no longer leads the room

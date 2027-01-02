@@ -9,7 +9,7 @@ from homeassistant.helpers import area_registry as ar, entity_registry as er
 from .const import *
 from . import energy
 from .cost import parse_cop_table, parse_minutes
-from .helpers import set_thermostat_area, thermostats, without_area
+from .helpers import area_id, set_thermostat_area, thermostats, without_area
 from homeassistant.util import slugify
 from .schedule import DAYS
 
@@ -30,6 +30,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_set_thermostat)
     websocket_api.async_register_command(hass, ws_set_ac_unit)
     websocket_api.async_register_command(hass, ws_boost)
+    websocket_api.async_register_command(hass, ws_set_room_target)
     websocket_api.async_register_command(hass, ws_cancel_hold)
     websocket_api.async_register_command(hass, ws_advance)
     websocket_api.async_register_command(hass, ws_usage)
@@ -69,7 +70,7 @@ def ws_get(hass, connection, msg):
         "energy_cfg": {k: {**DEFAULTS, **m.opts}.get(k) for k in ENERGY_KEYS} if m.ac_mode else None,
         "days": DAYS,
         "rooms": [{
-            "key": k, "tholds": m.room_tholds(k), "own_until": (m._own[k]["until"].isoformat() if k in m._own else None), "area_id": r["area_id"], "boiler_call": r["boiler_call"], "name": r["name"], "climate": r["climate"], "climates": r["climates"], "sensor": r["sensor"], "steps": m.room_state(k)["steps"],
+            "key": k, "tholds": m.room_tholds(k), "led": m.room_led(k), "sensor_offset": r["sensor_offset"], "heat_call": bool(m._lead.get(k)), "own_until": (m._own[k]["until"].isoformat() if k in m._own else None), "area_id": r["area_id"], "boiler_call": r["boiler_call"], "name": r["name"], "climate": r["climate"], "climates": r["climates"], "sensor": r["sensor"], "steps": m.room_state(k)["steps"],
             "ac": r["ac"], "ac_power": r["ac_power"], "cool_steps": m.cool_steps(k), "method": m.room_method(k), "method_entity": ent("sensor", f"{k}_method") if r["ac"] else None,
             "enabled_entity": ent("switch", f"{k}_enabled"),
             "hold_entity": ent("sensor", f"{k}_hold"), "source_entity": ent("select", f"{k}_source") if r["ac"] else None,
@@ -175,6 +176,19 @@ async def ws_boost(hass, connection, msg):
     connection.send_result(msg["id"], {"ok": True})
 
 
+@websocket_api.websocket_command({vol.Required("type"): "climate_control/set_room_target", vol.Required("room"): str, vol.Required("temp"): vol.Coerce(float)})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_set_room_target(hass, connection, msg):
+    """The room dial of a room led by its sensor: a timed hold of the whole room at this temperature."""
+    m = _manager(hass)
+    if m is None or msg["room"] not in m.rooms or m.data["away"] or not 5 <= msg["temp"] <= 30:
+        connection.send_error(msg["id"], "invalid", "Cannot set that room target now")
+        return
+    await m.set_hold(msg["room"], round(msg["temp"] * 2) / 2)
+    connection.send_result(msg["id"], {"ok": True})
+
+
 @websocket_api.websocket_command({vol.Required("type"): "climate_control/cancel_hold", vol.Required("room"): str})
 @websocket_api.async_response
 async def ws_cancel_hold(hass, connection, msg):
@@ -233,7 +247,9 @@ def _settings_payload(hass, m):
         "entity": e, "name": (hass.states.get(e).attributes.get("friendly_name") if hass.states.get(e) else e),
         "radiator_watts": (m.opts.get(CONF_THERMOSTATS) or {}).get(e, {}).get(CONF_RAD_WATTS),
         "temp_sensor": (m.opts.get(CONF_THERMOSTATS) or {}).get(e, {}).get(CONF_SENSOR),
+        "sensor_offset": (m.opts.get(CONF_THERMOSTATS) or {}).get(e, {}).get(CONF_SENSOR_OFFSET) or 0,
         "boiler_call": (m.opts.get(CONF_THERMOSTATS) or {}).get(e, {}).get(CONF_BOILER_CALL, True),
+        "area_id": area_id(hass, e),
     } for e in thermostats(hass, m.opts)]
     prof = m.opts.get(CONF_AC_PROFILES) or {}
     out["ac_unit_cfg"] = [{
@@ -306,7 +322,7 @@ def ws_set_options(hass, connection, msg):
 
 @websocket_api.websocket_command({
     vol.Required("type"): "climate_control/set_thermostat", vol.Required("entity"): str,
-    vol.Optional("radiator_watts"): vol.Any(None, vol.Coerce(float)), vol.Optional("temp_sensor"): vol.Any(None, str), vol.Optional("boiler_call"): bool,
+    vol.Optional("radiator_watts"): vol.Any(None, vol.Coerce(float)), vol.Optional("temp_sensor"): vol.Any(None, str), vol.Optional("sensor_offset"): vol.Any(None, vol.Coerce(float)), vol.Optional("boiler_call"): bool,
 })
 @websocket_api.require_admin
 @callback
@@ -333,6 +349,14 @@ def ws_set_thermostat(hass, connection, msg):
         mine.pop(CONF_SENSOR, None)
         if t:
             mine[CONF_SENSOR] = t
+    if "sensor_offset" in msg:
+        d = msg["sensor_offset"]
+        if d and not -5 <= d <= 5:
+            connection.send_error(msg["id"], "invalid", "The reading correction must be between -5 and +5 °C")
+            return
+        mine.pop(CONF_SENSOR_OFFSET, None)
+        if d:
+            mine[CONF_SENSOR_OFFSET] = round(float(d), 2)
     if "boiler_call" in msg:
         mine.pop(CONF_BOILER_CALL, None)
         if not msg["boiler_call"]:

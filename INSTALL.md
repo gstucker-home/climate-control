@@ -109,7 +109,7 @@ Rooms come from your Home Assistant areas (Part 1), so there is no list to build
 1. Open **Climate Control** in the sidebar and go to the **Settings** tab.
 2. In the **Radiator thermostats** section, a table lists every thermostat. For each one you can set the radiator's output in watts (used for the gas estimate; a room with several thermostats adds them up), an optional room temperature sensor, and whether it **counts towards boiler calls**. Press that section's **Save**.
 3. To move a thermostat to another room, change its area in Home Assistant. Climate Control follows within a few seconds.
-4. Some valves (such as the Sonoff TRVZB) can use a separate room temperature sensor: set it on that thermostat in the same table.
+4. Some valves (such as the Sonoff TRVZB) can use a separate room temperature sensor: set it on that thermostat in the same table. From 3.4.0 a room with a room sensor (and Use HA schedule on) is led by that sensor: it decides when the room needs heat and calls the boiler, and the valves are made to open or close to match, while each dial keeps showing the room's real target.
 
 (The gear icon on the Climate Control entry in Settings, Devices & services still opens the same settings as a menu, but the panel's Settings tab is the main place.)
 
